@@ -196,6 +196,29 @@ def catalog(slug: str, tag: Optional[str] = None, inspect: bool = True) -> List[
     return out
 
 
+def retarget_glb_image(glb: Path, old_uri: str, new_uri: str) -> bool:
+    """Rewrite an image uri inside a binary glTF's JSON chunk (padded back to 4 bytes). Returns True if changed."""
+    import struct
+    b = Path(glb).read_bytes()
+    if b[:4] != b"glTF":
+        return False
+    n = struct.unpack("<I", b[12:16])[0]
+    j = json.loads(b[20:20 + n])
+    hit = False
+    for im in j.get("images", []):
+        if im.get("uri") == old_uri:
+            im["uri"] = new_uri
+            hit = True
+    if not hit:
+        return False
+    js = json.dumps(j, separators=(",", ":")).encode()
+    js += b" " * (-len(js) % 4)
+    rest = b[20 + n:]
+    out = b[:8] + struct.pack("<I", 12 + 8 + len(js) + len(rest)) + struct.pack("<I", len(js)) + b"JSON" + js + rest
+    Path(glb).write_bytes(out)
+    return True
+
+
 def pick(slug: str, names: Iterable[str], dest: Path, subdir: str = "assets3d") -> Dict[str, Any]:
     """Copy the named files of a kit into ``dest/<subdir>/`` (models also bring the shared Textures folder) and write
     ``dest/<subdir>/licenses.json`` so the licensing engine covers them. Returns {"copied": [...], "missing": [...]}."""
@@ -217,8 +240,17 @@ def pick(slug: str, names: Iterable[str], dest: Path, subdir: str = "assets3d") 
         in_out.append(t.name)
     if meta["kind"] == "models" and copied and (d / "models" / "Textures").is_dir():
         (out / "Textures").mkdir(exist_ok=True)
+        glbs = [out / n for n in in_out if n.lower().endswith(".glb")]
         for tex in (d / "models" / "Textures").iterdir():
-            shutil.copyfile(tex, out / "Textures" / tex.name)
+            t = out / "Textures" / tex.name
+            if t.is_file() and t.read_bytes() != tex.read_bytes():
+                # another kit already put a different file here (every Kenney kit names its atlas colormap.png):
+                # keep both, and point this kit's models at its own copy, or they sample the other kit's colours
+                t = out / "Textures" / f"{slug}-{tex.name}"
+                for g in glbs:
+                    retarget_glb_image(g, f"Textures/{tex.name}", f"Textures/{t.name}")
+                in_out.append(f"Textures/{t.name}")
+            shutil.copyfile(tex, t)
         copied.append(f"{subdir}/Textures/*")
         in_out.append("Textures/*")
     lic_p = out / "licenses.json"
