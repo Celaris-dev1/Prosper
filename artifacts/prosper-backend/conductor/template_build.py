@@ -131,7 +131,7 @@ _SYSTEM = ("You configure a game template from a player's brief. Answer with one
            "brief's theme, mood and colours. Keep titles short and in capitals.")
 
 
-# 3D templates share one runtime whose looks (runtime/Look.js) a "theme" key in config.json picks
+# The world theme: a "theme" key in config.json, read by the 3D runtime (runtime/Look.js) and the 2D look layer (prosper-look2d.js)
 THEMES = ["day", "dusk", "night", "neon", "overcast", "desert", "snow", "space"]
 THEME_KNOB = {"name": "theme", "key": "theme", "type": "choice", "choices": THEMES, "default": "day",
               "doc": "World look: sky, light, fog. Pick what the brief's setting implies (snow for ice/winter, desert for "
@@ -143,7 +143,7 @@ def _is_3d(seed: Path) -> bool:
 
 
 def fill_knobs(seed: Path, title: str, brief: str, ask=None) -> Dict[str, Any]:
-    ks = knobs(seed) + ([THEME_KNOB] if _is_3d(seed) else [])
+    ks = knobs(seed) + [THEME_KNOB]          # 3D: runtime/Look.js; 2D: prosper-look2d.js reads the same config key
     if not ks:
         return {}
     lines = []
