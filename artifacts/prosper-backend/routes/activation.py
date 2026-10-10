@@ -124,6 +124,9 @@ async def activate(body: ActivateRequest, request: Request):
 
     # Save to disk
     save_license(token)
+    if data.get("content_key"):
+        from core.protected_assets import store_content_key
+        store_content_key(data["content_key"], token)
     # Never keep a token that does not verify here (bad signature, expired, bound to another machine): say so now, not at the next request.
     try:
         info = check_license()

@@ -42,6 +42,7 @@ TASK_TYPE = "conductor_template"
 # build) and a SKILL.json. ensure_seed_skills() installs them into the
 # registry the first time a build looks for a template.
 SEEDS_DIR = Path(__file__).resolve().parent / "skill_seeds"
+from core.protected_assets import seeds_dir
 
 # Generated plans name units differently from build to build (enemy_ai vs
 # combat_system, coin_system vs collectibles_system). Map a unit to the
@@ -312,11 +313,11 @@ def ensure_seed_skills(force: bool = False) -> list:
     installed = []
     try:
         from core.skill_registry import GameSkill, _flush
-        if not SEEDS_DIR.is_dir():
+        if not seeds_dir().is_dir():
             return []
         reg = _registry()
         reg._ensure()
-        for seed in sorted(SEEDS_DIR.iterdir()):
+        for seed in sorted(seeds_dir().iterdir()):
             meta_p = seed / "SKILL.json"
             units = seed / "units"
             if not meta_p.is_file() or not units.is_dir():

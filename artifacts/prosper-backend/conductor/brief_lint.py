@@ -77,7 +77,8 @@ def known_titles(extra: Iterable[str] = (), db: Optional[str] = "/workspace/cond
             titles.update(x.get("title", "") for x in (d if isinstance(d, list) else d.get("specs", [])) if isinstance(x, dict))
         except Exception:
             pass
-    for sk in (root / "conductor" / "skill_seeds").glob("*/SKILL.json"):
+    from core.protected_assets import seeds_dir
+    for sk in seeds_dir().glob("*/SKILL.json"):
         try:
             titles.add(json.loads(sk.read_text(encoding="utf-8")).get("name", ""))
         except Exception:

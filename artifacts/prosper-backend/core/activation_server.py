@@ -15,6 +15,7 @@ until one is deactivated. A PIN whose payment failed or that was revoked is refu
 from __future__ import annotations
 
 import hashlib
+import base64
 import os
 import time
 from pathlib import Path
@@ -63,6 +64,8 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
     key = private_pem or (Path(path).read_bytes() if path and Path(path).is_file() else None)
     public = serialization.load_pem_private_key(key, None).public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo) if key else None
     app = FastAPI(title="Prosper activation service")
+    ck_path = os.getenv("PROSPER_CONTENT_KEY_PATH", "")
+    content_key_b64 = base64.b64encode(Path(ck_path).read_bytes()).decode() if ck_path and Path(ck_path).is_file() else ""
 
     def need_key():
         if not key:
@@ -93,7 +96,7 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
         claims = {"customer": b.customer_name or rec.get("customer_email", ""), "tier": normalise_tier(rec.get("tier")), "plan": rec.get("tier"), "seats": int(rec.get("seats") or 1),
                   "machine_id": machine, "jti": _jti(pin), "iat": t, "exp": t + TOKEN_DAYS * 86400}
         token = jwt.encode(claims, key, algorithm="RS256")
-        return {"token": token, "tier": claims["tier"], "plan": claims["plan"], "customer": claims["customer"], "expires": claims["exp"]}
+        return {"token": token, "tier": claims["tier"], "plan": claims["plan"], "customer": claims["customer"], "expires": claims["exp"], **({"content_key": content_key_b64} if content_key_b64 else {})}
 
     @app.post("/verify")
     def verify(b: _Verify):
@@ -112,7 +115,7 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
                     return {"valid": False, "revoked": False, "reason": "paid term ended"}
                 if claims.get("machine_id") and claims["machine_id"] not in pins.machines_of(rec):
                     return {"valid": False, "revoked": False, "reason": "this machine was deactivated"}
-                return {"valid": True, "revoked": False, "reason": ""}
+                return {"valid": True, "revoked": False, "reason": "", **({"content_key": content_key_b64} if content_key_b64 else {})}
         return {"valid": False, "revoked": False, "reason": "unknown licence"}
 
     @app.post("/deactivate")

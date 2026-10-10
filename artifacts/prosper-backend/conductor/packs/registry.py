@@ -23,6 +23,13 @@ from . import licenses, manifest as mf
 
 BACKEND = Path(__file__).resolve().parent.parent.parent
 SEEDS = BACKEND / "conductor" / "skill_seeds"
+_DEFAULT_SEEDS = SEEDS
+from core.protected_assets import seeds_dir
+
+
+def _seeds() -> Path:
+    """The seeds folder: an override of SEEDS (tests) wins; otherwise ask the protected-assets layer, which unpacks the licensed pack in a release."""
+    return SEEDS if SEEDS != _DEFAULT_SEEDS else seeds_dir()
 ADDONS = BACKEND / "conductor" / "addons"
 PACKS = BACKEND / "packs"
 HOST_ID = "phaser.addon-host"
@@ -85,7 +92,7 @@ def _template_requires(engine: str, meta: Dict[str, Any]) -> List[Dict[str, Any]
 def _template_knobs(meta: Dict[str, Any]) -> List[Dict[str, Any]]:
     """A composed seed has the same knobs as the small seed it was composed from (SKILL.json ``knobs_from``)."""
     src = meta.get("knobs_from")
-    pj = SEEDS / src / "pack.json" if src else None
+    pj = _seeds() / src / "pack.json" if src else None
     return json.loads(pj.read_text(encoding="utf-8")).get("knobs", []) if pj and pj.is_file() else []
 
 
@@ -166,8 +173,8 @@ def synth_host() -> Dict[str, Any]:
 
 def _scan_roots() -> Iterable[tuple]:
     """(pack dir, content root, origin, synth callable | None)."""
-    if SEEDS.is_dir():
-        for d in sorted(SEEDS.iterdir()):
+    if _seeds().is_dir():
+        for d in sorted(_seeds().iterdir()):
             if (d / "SKILL.json").is_file() and (d / "units").is_dir():
                 meta = json.loads((d / "SKILL.json").read_text(encoding="utf-8"))
                 yield d, d / "units", "seed", (lambda m=meta, s=d.name: synth_template(m, s, "seed"))

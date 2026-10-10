@@ -4,9 +4,11 @@ activation server (see core/activation_client.py) or the --content-key-file at b
 
 Pack format (simple, no external deps beyond the stdlib + cryptography, which is already a requirement):
     4 bytes   b"PZPK"
-    4 bytes   format version, big-endian uint32 (1)
-    N bytes   JSON index: {"files": [{"path": "...", "off": int, "len": int, "nonce": "hex", "tag": "hex"}, ...]}
-              preceded by its own 4-byte big-endian length
+    4 bytes   format version, big-endian uint32 (2)
+    12 bytes  nonce of the index
+    4 bytes   length of the encrypted index, big-endian uint32
+    N bytes   the index, encrypted (so template names and paths are not readable either):
+              JSON {"files": [{"path": "...", "off": int, "len": int, "nonce": "hex"}, ...]}
     rest      concatenated ciphertexts, one per file, in index order
 
 Each file is encrypted separately so a single corrupt/truncated entry does not take down the whole pack.
@@ -20,7 +22,7 @@ from pathlib import Path
 from typing import Dict, Iterable, Optional
 
 MAGIC = b"PZPK"
-VERSION = 1
+VERSION = 2
 
 
 def _aesgcm():
@@ -68,10 +70,12 @@ def pack_dir(src: Path, out: Path, key: bytes) -> int:
         index.append({"path": rel, "off": offset, "len": len(ct), "nonce": nonce.hex()})
         blobs.append(ct)
         offset += len(ct)
-    body = json.dumps({"files": index}).encode("utf-8")
+    body_nonce = secrets.token_bytes(12)
+    body = aead.encrypt(body_nonce, json.dumps({"files": index}).encode("utf-8"), b"idx")
     with open(out, "wb") as f:
         f.write(MAGIC)
         f.write(struct.pack(">I", VERSION))
+        f.write(body_nonce)
         f.write(struct.pack(">I", len(body)))
         f.write(body)
         for b in blobs:
@@ -98,9 +102,11 @@ class SeedPak:
             (version,) = struct.unpack(">I", f.read(4))
             if version != VERSION:
                 raise ValueError(f"{self._path} has unsupported pack version {version}")
+            body_nonce = f.read(12)
             (body_len,) = struct.unpack(">I", f.read(4))
-            body = json.loads(f.read(body_len))
+            sealed = f.read(body_len)
             self._data_start = f.tell()
+        body = json.loads(_aesgcm()(self._key).decrypt(body_nonce, sealed, b"idx"))
         for entry in body["files"]:
             self._index[entry["path"]] = entry
 
@@ -124,14 +130,69 @@ class SeedPak:
         return self.read(rel_path).decode(encoding)
 
 
+def _key_path() -> Path:
+    from core.license_verifier import _lic_dir
+    return _lic_dir() / ".k"
+
+
+def _wrap_key(token: str) -> bytes:
+    import hashlib
+    from core.license_verifier import _current_machine_id
+    return hashlib.sha256(b"prosper-content-key|" + _current_machine_id().encode() + b"|" + token.encode()).digest()
+
+
+def store_content_key(content_key_b64: str, token: str) -> bool:
+    """Keep the content key the activation server handed out, encrypted with this machine's id and licence token, so the
+    stored file is useless on another machine or after the licence is removed."""
+    import base64
+    import secrets
+    try:
+        key = base64.b64decode(content_key_b64)
+        if len(key) != 32:
+            return False
+        nonce = secrets.token_bytes(12)
+        blob = nonce + _aesgcm()(_wrap_key(token)).encrypt(nonce, key, b"pk1")
+        p = _key_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(blob)
+        try:
+            os.chmod(p, 0o600)
+        except OSError:
+            pass
+        return True
+    except Exception:
+        return False
+
+
+def delete_content_key() -> None:
+    global _SEED_PAK
+    _SEED_PAK = None
+    try:
+        _key_path().unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def get_cached_content_key() -> Optional[bytes]:
+    try:
+        from core.license_verifier import _load_token
+        token = _load_token()
+        p = _key_path()
+        if not token or not p.is_file():
+            return None
+        blob = p.read_bytes()
+        return _aesgcm()(_wrap_key(token)).decrypt(blob[:12], blob[12:], b"pk1")
+    except Exception:
+        return None
+
+
 _SEED_PAK: Optional[SeedPak] = None
+_SEED_DIR: Optional[Path] = None
 
 
 def get_seed_pak() -> Optional[SeedPak]:
-    """Returns the opened pack if conductor/seeds.pak exists next to this file's package root and a content
-    key is available (from the activation client's cached key, or PROSPER_CONTENT_KEY env for dev/test).
-    Returns None when running from source with plain skill_seeds files on disk — callers should fall back to
-    their normal directory read in that case."""
+    """The opened pack when conductor/seeds.pak exists and a content key is available (the licence's key, or PROSPER_CONTENT_KEY
+    for tests). None when running from source with plain skill_seeds files on disk."""
     global _SEED_PAK
     if _SEED_PAK is not None:
         return _SEED_PAK
@@ -141,8 +202,42 @@ def get_seed_pak() -> Optional[SeedPak]:
     key = _resolve_content_key()
     if key is None:
         return None
-    _SEED_PAK = SeedPak(pak_path, key)
+    try:
+        _SEED_PAK = SeedPak(pak_path, key)
+    except Exception:
+        return None
     return _SEED_PAK
+
+
+def seeds_dir() -> Path:
+    """Where the template seeds are on disk right now. From source: conductor/skill_seeds. In a release: the pack is opened with the
+    licence's key and unpacked once into a private folder that lives only while the server runs (removed at exit). Called on every
+    use, not at import, because the key can arrive after the PIN is activated. With no key the folder is empty, so no templates."""
+    global _SEED_DIR
+    plain = Path(__file__).resolve().parents[1] / "conductor" / "skill_seeds"
+    pak_path = plain.parent / "seeds.pak"
+    if not pak_path.is_file():
+        return plain
+    if _SEED_DIR is not None and _SEED_DIR.is_dir():
+        return _SEED_DIR
+    pak = get_seed_pak()
+    target = Path(os.environ.get("PROSPER_RUN_DIR") or (Path.home() / ".prosper" / "run")) / f"seeds-{os.getpid()}"
+    if pak is None:
+        return target
+    import atexit
+    import shutil
+    shutil.rmtree(target, ignore_errors=True)
+    for rel in pak.list():
+        out = target / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(pak.read(rel))
+    try:
+        os.chmod(target, 0o700)
+    except OSError:
+        pass
+    atexit.register(shutil.rmtree, target, True)
+    _SEED_DIR = target
+    return target
 
 
 def _resolve_content_key() -> Optional[bytes]:
@@ -152,8 +247,4 @@ def _resolve_content_key() -> Optional[bytes]:
             return bytes.fromhex(env)
         except ValueError:
             return None
-    try:
-        from core.activation_client import get_cached_content_key
-        return get_cached_content_key()
-    except Exception:
-        return None
+    return get_cached_content_key()

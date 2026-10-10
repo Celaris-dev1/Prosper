@@ -127,6 +127,11 @@ def _delete_license() -> None:
         _state_path().unlink(missing_ok=True)
     except Exception:
         pass
+    try:
+        from core.protected_assets import delete_content_key
+        delete_content_key()
+    except Exception:
+        pass
 
 
 # ── Offline JWT verification ───────────────────────────────────────────────────
@@ -315,6 +320,15 @@ async def periodic_recheck() -> None:
                 )
             _save_state(state)
             continue
+
+        try:
+            from core.protected_assets import delete_content_key, store_content_key
+            if result.get("valid") and result.get("content_key"):
+                store_content_key(result["content_key"], token)
+            elif result.get("revoked"):
+                delete_content_key()
+        except Exception:
+            pass
 
         if result.get("revoked"):
             if not state.get("revoked_since"):

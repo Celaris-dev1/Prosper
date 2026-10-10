@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 SEEDS = Path(__file__).resolve().parent / "skill_seeds"
+from core.protected_assets import seeds_dir
 _SKIP = shutil.ignore_patterns("node_modules", "__pycache__", ".git")
 
 
@@ -60,14 +61,14 @@ def match_seed(platform: str, genre: str, text: str, scale: str = "small") -> Op
         # a genre label that names a 3D template outright ("space_trader", "strategy") beats the keyword guess
         slug = re.sub(r"[^a-z0-9]+", "_", (genre or "").lower()).strip("_")
         for cand in (slug, slug + "_3d"):
-            if slug and any(_gated(d) for d in SEEDS.glob(f"threejs__{cand}__*")):
+            if slug and any(_gated(d) for d in seeds_dir().glob(f"threejs__{cand}__*")):
                 fam = cand
                 break
     if fam.startswith("unknown"):
         return None
     # seeds of this family: 3D seeds are named by family; 2D seeds by genre (platformer, runner) with the family in pack.json
     by_genre: Dict[str, Dict[str, Path]] = {}
-    for d in sorted(SEEDS.glob(f"{eng}__*__*")):
+    for d in sorted(seeds_dir().glob(f"{eng}__*__*")):
         _, g, sc = d.name.split("__", 2)
         try:
             pf = (json.loads((d / "pack.json").read_text()).get("family") or "").split(":")[-1]

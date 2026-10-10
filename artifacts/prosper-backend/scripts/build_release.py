@@ -131,9 +131,25 @@ class _Rewriter(ast.NodeTransformer):
         return self.generic_visit(node)
 
     def visit_JoinedStr(self, node):
-        # keep the literal parts of an f-string as they are; only the {expressions} inside may contain strings worth encrypting
-        node.values = [self.visit(v) if isinstance(v, ast.FormattedValue) else v for v in node.values]
-        return node
+        """f-string -> ''.join([...format(...)...]). Plain calls compile everywhere (the nested-quote f-strings that ast.unparse writes do not),
+        and the literal parts go through visit_Constant, so long prompt text inside an f-string is encrypted too."""
+        parts = []
+        for v in node.values:
+            if isinstance(v, ast.Constant):
+                parts.append(self.visit_Constant(v))
+                continue
+            expr = self.visit(v.value)
+            conv = {115: "str", 114: "repr", 97: "ascii"}.get(v.conversion)
+            if conv:
+                expr = ast.Call(func=ast.Name(conv, ast.Load()), args=[expr], keywords=[])
+            args = [expr]
+            if v.format_spec is not None:
+                args.append(self.visit_JoinedStr(v.format_spec))
+            parts.append(ast.Call(func=ast.Name("format", ast.Load()), args=args, keywords=[]))
+        if not parts:
+            return ast.copy_location(ast.Constant(""), node)
+        call = ast.Call(func=ast.Attribute(ast.Constant(""), "join", ast.Load()), args=[ast.List(parts, ast.Load())], keywords=[])
+        return ast.copy_location(call, node)
 
     def visit_ImportFrom(self, node):
         return node
