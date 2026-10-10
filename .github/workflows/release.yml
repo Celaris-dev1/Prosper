@@ -1,0 +1,74 @@
+# Customer release: compile Prosper into native code, encrypt the template library, smoke-test it, and keep the zip as a build artifact.
+# A compiled build only runs on the OS, CPU and Python minor version it was built with, so each system is its own job.
+# Nothing here publishes anything: download the artifact, then put the zips in the release folder of the activation service (Docs/RELEASE-BUILD.md).
+# Needs one repository secret: PROSPER_CONTENT_KEY_B64 (the owner's 32-byte template key, base64). Never print it, never commit it.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version number, for example 0.1.0"
+        required: true
+        default: "0.1.0"
+
+defaults:
+  run:
+    working-directory: artifacts/prosper-backend
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - uses: pnpm/action-setup@v4
+        with: { version: 9 }
+
+      - name: Build the web interface
+        working-directory: artifacts/prosper-backend/prosper-ui-src/artifacts/prosper-ui
+        run: |
+          pnpm install --frozen-lockfile=false
+          pnpm run build
+
+      - name: Python packages and the compiler
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install cython setuptools wheel
+
+      - name: Write the template key (outside the repository)
+        shell: python
+        env:
+          KEY_B64: ${{ secrets.PROSPER_CONTENT_KEY_B64 }}
+        run: |
+          import base64, os, pathlib
+          raw = base64.b64decode(os.environ["KEY_B64"])
+          assert len(raw) == 32, "PROSPER_CONTENT_KEY_B64 must decode to 32 bytes"
+          p = pathlib.Path(os.environ["RUNNER_TEMP"]) / "content_key.bin"
+          p.write_bytes(raw)
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"PROSPER_CONTENT_KEY_PATH={p}\n")
+
+      - name: Build the release
+        run: python scripts/build_release.py --out "${{ runner.temp }}/release" --version "${{ inputs.version }}" --jobs 4
+
+      - name: Smoke test the built release
+        run: python scripts/release_smoke.py "${{ runner.temp }}/release/prosper"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prosper-${{ inputs.version }}-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/release/prosper-*.zip
+            ${{ runner.temp }}/release/prosper-*.zip.sha256
+          retention-days: 14
+          if-no-files-found: error

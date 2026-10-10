@@ -80,6 +80,15 @@ def ensure_env(say: Say) -> Path:
     """Make sure the private Python environment exists and has the packages. Returns its python."""
     if sys.version_info < MIN_PY:
         raise RuntimeError(f"Prosper needs Python {MIN_PY[0]}.{MIN_PY[1]} or newer; this is {sys.version_info.major}.{sys.version_info.minor}.")
+    build = APP / "BUILD.json"                                   # a compiled release only loads in the Python minor version it was built with
+    if build.exists():
+        try:
+            want = str(json.loads(build.read_text()).get("python", ""))
+        except (OSError, ValueError):
+            want = ""
+        have = f"{sys.version_info.major}.{sys.version_info.minor}"
+        if want and want != have:
+            raise RuntimeError(f"This copy of Prosper was built for Python {want}, but this is Python {have}. Install Python {want} from python.org, then start Prosper again.")
     py = venv_python()
     if not py.exists():
         _run([_console_python(), "-m", "venv", str(venv_dir())], SETUP_LOG, say, "Creating Prosper's private Python environment")
