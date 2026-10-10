@@ -28,6 +28,8 @@ _ERR_RE = re.compile(r"^(?P<file>.+?)\((?P<line>\d+),(?P<col>\d+)\): error (?P<c
 _MEMBER_CODES = {"TS2339", "TS2551"}
 
 
+_WS_RUN = re.compile(r"\s+")   # kept out of the f-string below: a backslash may not sit inside an f-string expression before Python 3.12
+
 def _on_this(line_text: str, col: int) -> bool:
     """True when the flagged property is accessed directly on `this` (an undeclared field)."""
     return line_text[:max(col - 1, 0)].rstrip().endswith("this.")
@@ -674,17 +676,17 @@ def api_surface(units_dir: Path, limit_chars: int = 12000) -> List[str]:
                 if m.group(1) not in fexp or (public and m.group(1) not in public):
                     continue
                 body = t[m.end():m.end() + 6000]
-                parts = [f"{fm.group(1)}: {re.sub(r'\\s+', ' ', fm.group(2)).strip()}" for fm in _FIELD_RE.finditer(body)][:8]
+                parts = [f"{fm.group(1)}: {_WS_RUN.sub(' ', fm.group(2)).strip()}" for fm in _FIELD_RE.finditer(body)][:8]
                 sigs = []
                 for mm in _METHOD_RE.finditer(body):
                     name = mm.group(1)
                     if name.startswith("_") or name in ("if", "for", "while", "switch", "return"):
                         continue
                     ret = re.sub(r'\s+', ' ', mm.group(3) or '').strip()
-                    sigs.append(f"{name}({re.sub(r'\s+', ' ', mm.group(2)).strip()})" + (f": {ret}" if ret and name != "constructor" else ""))
+                    sigs.append(f"{name}({_WS_RUN.sub(' ', mm.group(2)).strip()})" + (f": {ret}" if ret and name != "constructor" else ""))
                     if len(sigs) >= 10:
                         break
-                getters = [f"{gm.group(1)}" + (f": {re.sub(r'\\s+', ' ', gm.group(2)).strip()}" if gm.group(2) else "")
+                getters = [f"{gm.group(1)}" + (f": {_WS_RUN.sub(' ', gm.group(2)).strip()}" if gm.group(2) else "")
                            for gm in _GETTER_RE.finditer(body)][:8]
                 if sigs or parts or getters:
                     lines.append(f"{m.group(1)}" + (f" (the type of the exported `{inst[m.group(1)]}`)" if m.group(1) in inst else "") + ": " + ("fields " + ", ".join(parts) + "; " if parts else "")
@@ -696,7 +698,7 @@ def api_surface(units_dir: Path, limit_chars: int = 12000) -> List[str]:
                 if m.group(1) not in fexp or (public and m.group(1) not in public):
                     continue
                 ret = re.sub(r'\s+', ' ', m.group(3) or '').strip()
-                lines.append(f"function {m.group(1)}({re.sub(r'\s+', ' ', m.group(2)).strip()})" + (f": {ret}" if ret else ""))
+                lines.append(f"function {m.group(1)}({_WS_RUN.sub(' ', m.group(2)).strip()})" + (f": {ret}" if ret else ""))
         if emits or listens:
             lines.append("bus events: " + ("emits " + ", ".join(sorted(emits)[:10]) if emits else "")
                          + ("; listens " + ", ".join(sorted(listens)[:10]) if listens else "")

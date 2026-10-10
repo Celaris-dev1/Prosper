@@ -452,6 +452,7 @@ def build_judge_prompt(
     l2_summary = f"L2: {l2_result.verdict} ({len(l2_result.checks)} checks)"
     l3_summary = f"L3: {l3_result.verdict} ({len(l3_result.checks)} checks)"
 
+    _transcript_block = f"PLAY TRANSCRIPT (real headless-browser evidence — L-A liveness / L-B agency / L-C progress):\\n{transcript}\\n" if transcript else ""
     return f"""You are the L4 Semantic Judge for the Prosper Conductor.
 Your task: evaluate whether the built unit matches the design intent, using ONLY the provided evidence.
 
@@ -472,7 +473,7 @@ L3 RESULT: {l3_summary}
 UNIT: {unit.id} ({unit.title})
 GENRE: {rubric.genre}
 
-{f"PLAY TRANSCRIPT (real headless-browser evidence — L-A liveness / L-B agency / L-C progress):\\n{transcript}\\n" if transcript else ""}SOURCE CODE (comments stripped):
+{_transcript_block}SOURCE CODE (comments stripped):
 
 OUTPUT ONLY this JSON schema:
 {{

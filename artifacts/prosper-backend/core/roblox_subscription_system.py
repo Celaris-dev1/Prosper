@@ -41,7 +41,7 @@ def _lint_luau_code(code: str, filename: str) -> Optional[str]:
             return process.stdout.decode('utf-8')
         if process.stderr:
             # For actual execution errors (e.g., invalid arguments), not linting issues
-            print(f'[ERROR] luacheck stderr for {filename}: {process.stderr.decode('utf-8')}')
+            print(f'[ERROR] luacheck stderr for {filename}: {process.stderr.decode("utf-8")}')
         return None
     except Exception as e:
         print(f'[ERROR] Failed to run luacheck on {filename}: {e}')

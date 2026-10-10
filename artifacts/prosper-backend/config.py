@@ -220,12 +220,14 @@ if __name__ == "__main__":
     config = get_config()
     print(f"App: {config.app_name} v{config.app_version}")
     print(f"Database: {config.database.url}")
-    print(f"LLM Providers: {sum([bool(x) for x in [
-        config.llm.puter_api_url,
-        config.llm.groq_api_key,
-        config.llm.anthropic_api_key,
-        config.llm.google_api_key,
-        config.llm.openrouter_api_key,
-    ]])} configured")
+    _llm = config.llm
+    _n = sum(bool(x) for x in [
+        _llm.puter_api_url,
+        _llm.groq_api_key,
+        _llm.anthropic_api_key,
+        _llm.google_api_key,
+        _llm.openrouter_api_key,
+    ])
+    print(f"LLM Providers: {_n} configured")
     print(f"Workers: {config.queue.num_workers}")
     print(f"Log Level: {config.monitoring.log_level}")

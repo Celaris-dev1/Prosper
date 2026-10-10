@@ -1824,13 +1824,14 @@ async def generate_l1_patch_prompt(unit, l1_result: LevelResult) -> str:
         elif check.stdout_excerpt:
             error_messages.append(f"{check.tool} output for {check.name}:\n{check.stdout_excerpt}")
 
+    _joined_errors = "\n\n".join(error_messages)
     prompt = f"""
 L1 VERIFICATION FAILED
 ====================
 
 The following mechanical checks failed. Fix these issues:
 
-{"\n\n".join(error_messages)}
+{_joined_errors}
 
 IMPORTANT: Do NOT change the logic or add commentary. Only fix the syntax/import/asset/reference errors
 shown above. Return only the corrected code, no explanations.
