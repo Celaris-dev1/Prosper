@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { Play, GitBranch, Package, CheckCircle, XCircle, Clock, Download, Trash2, RefreshCw, ChevronRight, AlertTriangle, Shield, FileText, Terminal, Settings, Activity, Gamepad2 } from "lucide-react";
+import { Play, GitBranch, Package, CheckCircle, XCircle, Clock, Download, Trash2, RefreshCw, ChevronRight, AlertTriangle, Shield, FileText, Terminal, Settings, Activity, Gamepad2, MessageSquareWarning, Wrench, FastForward, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { JulesPanel, repairStateFrom } from "@/components/Jules";
 import { GamePlayer, backendUrl } from "@/components/GamePlayer";
@@ -96,8 +96,8 @@ export function ConductorPage() {
   const [buildingUnit, setBuildingUnit] = useState<string | null>(null);
   const [selectedUnit, setSelectedUnit] = useState<Unit | null>(null);
   const [activeTab, setActiveTab] = useState("units");
-  const [platform, setPlatform] = useState("godot+gdscript");
-  const [genre, setGenre] = useState("rpg");
+  const [platform, setPlatform] = useState("phaser+js");
+  const [genre, setGenre] = useState("platformer");
   const [multiplayer, setMultiplayer] = useState(false);
   const [autoApprove, setAutoApprove] = useState(false);
   const [unitResults, setUnitResults] = useState<Record<string, UnitResult>>({});
@@ -105,6 +105,12 @@ export function ConductorPage() {
   const [rebuilding, setRebuilding] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [playOpen, setPlayOpen] = useState(false);
+  const [health, setHealth] = useState<{ stuck_building: string[]; awaiting_review: string[]; failed: string[] } | null>(null);
+  const [unitDetail, setUnitDetail] = useState<any | null>(null);
+  const [contractList, setContractList] = useState<any[]>([]);
+  const [contractBody, setContractBody] = useState<{ id: string; body: string } | null>(null);
+  const [problem, setProblem] = useState("");
+  const [fixing, setFixing] = useState<"" | "regen" | "patch" | "continue">("");
 
   // Resolve the true playable index.html path for a build output.
   // The build output layout is nested (e.g. …/units/game-frontend/frontend/index.html)
@@ -152,11 +158,13 @@ export function ConductorPage() {
     let stop = false;
     const tick = async () => {
       try {
-        const [status, ev] = await Promise.all([
+        const [status, ev, hl] = await Promise.all([
           prosperFetch(`/api/conductor/status/${plan.spec.id}`),
           prosperFetch(`/api/conductor/events/${plan.spec.id}?limit=300`),
+          prosperFetch(`/api/conductor/health/${plan.spec.id}`).catch(() => null),
         ]);
         if (stop) return;
+        if (hl) setHealth(hl);
         const st: Record<string, string> = {};
         for (const u of status.units || []) st[u.id] = String(u.status || "PENDING").toUpperCase();
         setUnitStates(st);
@@ -380,6 +388,10 @@ export function ConductorPage() {
       const res = await fetch(`${baseUrl}/api/conductor/download/${plan.spec.id}`, {
         headers: { "X-Prosper-Secret": secret || "" },
       });
+      if (res.status === 410) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(`This build is not shippable yet: ${String(d?.detail?.reason || "it has not passed the playability check").replace(/_/g, " ")}`);
+      }
       if (!res.ok) throw new Error(`Export failed: ${res.status}`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -394,6 +406,65 @@ export function ConductorPage() {
     }
   };
 
+  const refreshStatus = async () => {
+    if (!plan) return;
+    const status = await prosperFetch(`/api/conductor/status/${plan.spec.id}`);
+    const st: Record<string, string> = {};
+    for (const u of status.units || []) st[u.id] = String(u.status || "PENDING").toUpperCase();
+    setUnitStates(st);
+  };
+
+  /** Continue a stalled build: regenerate whatever is pending, re-merge and re-check the game. */
+  const continueBuild = async () => {
+    if (!plan) return;
+    setFixing("continue");
+    try {
+      await prosperFetch("/api/conductor/continue", { method: "POST", body: JSON.stringify({ project_id: plan.spec.id, unit_id: "" }) });
+      toast.success("Build continued");
+      await refreshStatus();
+    } catch { /* toasted */ } finally { setFixing(""); }
+  };
+
+  /** Say what is wrong in plain words: Prosper picks the units that own it, re-arms them, then continues the build. */
+  const sendFeedback = async () => {
+    if (!plan || problem.trim().length < 5) return;
+    setFixing("regen");
+    try {
+      const r = await prosperFetch(`/api/conductor/feedback/${plan.spec.id}`, { method: "POST", body: JSON.stringify({ feedback: problem.trim() }) });
+      toast.success(`Regenerating: ${(r.units_to_regen || []).join(", ") || "no units matched"}`);
+      await prosperFetch("/api/conductor/continue", { method: "POST", body: JSON.stringify({ project_id: plan.spec.id, unit_id: "" }) });
+      setProblem("");
+      await refreshStatus();
+    } catch { /* toasted */ } finally { setFixing(""); }
+  };
+
+  /** Quick patch: edit the merged scene directly and re-check it, without regenerating units. */
+  const quickPatch = async () => {
+    if (!plan || problem.trim().length < 5) return;
+    setFixing("patch");
+    try {
+      const r = await prosperFetch(`/api/conductor/fix/${plan.spec.id}`, { method: "POST", body: JSON.stringify({ feedback: problem.trim(), max_attempts: 3 }) });
+      toast[r?.playable || r?.verdict === "playable" ? "success" : "message"](r?.message || "Patch attempted");
+      setProblem("");
+    } catch { /* toasted */ } finally { setFixing(""); }
+  };
+
+  const openContracts = async () => {
+    if (!plan) return;
+    try {
+      const r = await prosperFetch(`/api/conductor/contracts/${plan.spec.id}`);
+      setContractList(r.contracts || []);
+    } catch { /* toasted */ }
+  };
+  const openContract = async (id: string) => {
+    if (!plan) return;
+    try {
+      const r = await prosperFetch(`/api/conductor/contract/${plan.spec.id}/${id}`);
+      setContractBody({ id, body: r.body });
+    } catch { /* toasted */ }
+  };
+  useEffect(() => { if (activeTab === "contracts") openContracts(); }, [activeTab, plan?.spec.id]);
+
   const addConstraint = () => {
     if (constraintInput.trim()) {
       setConstraints([...constraints, constraintInput.trim()]);
@@ -401,8 +472,12 @@ export function ConductorPage() {
     }
   };
 
-  const selectUnit = (unit: Unit) => {
+  const selectUnit = async (unit: Unit) => {
+    if (selectedUnit?.id === unit.id) { setSelectedUnit(null); setUnitDetail(null); return; }
     setSelectedUnit(unit);
+    setUnitDetail(null);
+    if (!plan) return;
+    try { setUnitDetail(await prosperFetch(`/api/conductor/unit/${plan.spec.id}/${unit.id}`)); } catch { /* toasted */ }
   };
 
   const doneCount = Object.values(unitStates).filter((s) => s === "DONE" || s === "APPROVED").length;
@@ -458,23 +533,23 @@ export function ConductorPage() {
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs text-muted-foreground">Project Goal</Label>
+          <Label className="text-xs text-muted-foreground">What should the game be?</Label>
           <Textarea
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
-            placeholder="e.g. Build a SaaS dashboard with auth, billing, and analytics in React + FastAPI"
+            placeholder="e.g. A neon twin-stick shooter where each wave rewrites one rule"
             className="resize-none text-sm min-h-24"
           />
         </div>
 
         <div className="space-y-1">
-          <Label className="text-xs text-muted-foreground">Constraints</Label>
+          <Label className="text-xs text-muted-foreground">Must-haves</Label>
           <div className="flex gap-1.5">
             <Input
               value={constraintInput}
               onChange={(e) => setConstraintInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && addConstraint()}
-              placeholder="e.g. Use PostgreSQL"
+              placeholder="e.g. Works on a phone"
               className="text-xs h-8"
             />
             <Button size="sm" variant="outline" onClick={addConstraint} className="h-8 text-xs px-2">Add</Button>
@@ -497,11 +572,10 @@ export function ConductorPage() {
             <Select value={platform} onValueChange={setPlatform}>
               <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="godot+gdscript" className="text-xs">Godot (GDScript)</SelectItem>
-                <SelectItem value="roblox+lua" className="text-xs">Roblox (Lua)</SelectItem>
-                <SelectItem value="phaser+js" className="text-xs">Phaser (JS)</SelectItem>
-                <SelectItem value="pygame" className="text-xs">Pygame (Python)</SelectItem>
-                <SelectItem value="unity+csharp" className="text-xs">Unity (C#)</SelectItem>
+                <SelectItem value="phaser+js" className="text-xs">2D web (Phaser)</SelectItem>
+                <SelectItem value="threejs" className="text-xs">3D web (three.js)</SelectItem>
+                <SelectItem value="godot+gdscript" className="text-xs" disabled>Godot — coming soon</SelectItem>
+                <SelectItem value="roblox+lua" className="text-xs" disabled>Roblox — coming soon</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -536,7 +610,7 @@ export function ConductorPage() {
 
         <Button onClick={planProject} disabled={planLoading || !goal.trim()} className="gap-2 w-full">
           <GitBranch className="w-4 h-4" />
-          {planLoading ? "Planning..." : "Generate Plan"}
+          {planLoading ? "Starting…" : "Start build"}
         </Button>
 
         {plan && (
@@ -568,6 +642,13 @@ export function ConductorPage() {
               </div>
             )}
 
+            {health && health.stuck_building.length > 0 && (
+              <div className="flex items-center gap-1.5 text-[10px] bg-blue-500/10 border border-blue-500/20 rounded-lg px-2 py-1.5">
+                <Clock className="w-3 h-3 text-blue-400" />
+                <span>{health.stuck_building.length} building: {health.stuck_building.slice(0, 3).join(", ")}</span>
+              </div>
+            )}
+
             <Button size="sm" variant="outline" className="w-full text-xs gap-1.5" onClick={refreshVerification} disabled={refreshing || !plan}>
               <Activity className={`w-3 h-3 ${refreshing ? "animate-spin" : ""}`} />
               {refreshing ? "Refreshing…" : "Refresh Verification"}
@@ -593,6 +674,24 @@ export function ConductorPage() {
               <RefreshCw className={`w-3 h-3 ${rebuilding ? "animate-spin" : ""}`} />
               {rebuilding ? "Queuing fresh rebuild…" : "Rebuild Fresh (new project)"}
             </Button>
+
+            <Button size="sm" variant="outline" className="w-full text-xs gap-1.5" onClick={continueBuild} disabled={!!fixing}>
+              <FastForward className={`w-3 h-3 ${fixing === "continue" ? "animate-pulse" : ""}`} />
+              {fixing === "continue" ? "Continuing…" : "Continue build"}
+            </Button>
+
+            <div className="rounded-xl border p-3 space-y-2">
+              <Label className="text-xs flex items-center gap-1.5"><MessageSquareWarning className="w-3.5 h-3.5 text-primary" /> Something wrong with the game?</Label>
+              <Textarea value={problem} onChange={(e) => setProblem(e.target.value)} placeholder="e.g. The enemies can't be killed" className="resize-none text-xs min-h-16" />
+              <div className="flex gap-2">
+                <Button size="sm" className="flex-1 text-xs gap-1" onClick={sendFeedback} disabled={!!fixing || problem.trim().length < 5}>
+                  <RefreshCw className={`w-3 h-3 ${fixing === "regen" ? "animate-spin" : ""}`} /> Fix it
+                </Button>
+                <Button size="sm" variant="outline" className="flex-1 text-xs gap-1" onClick={quickPatch} disabled={!!fixing || problem.trim().length < 5} title="Patch the finished scene directly, faster but narrower">
+                  <Wrench className={`w-3 h-3 ${fixing === "patch" ? "animate-pulse" : ""}`} /> Quick patch
+                </Button>
+              </div>
+            </div>
 
             <Button
               size="sm"
@@ -626,11 +725,29 @@ export function ConductorPage() {
               {!plan ? (
                 <div className="flex flex-col items-center justify-center h-48 text-muted-foreground opacity-40 gap-3">
                   <Package className="w-10 h-10" />
-                  <p className="text-sm">Describe your project and generate a plan</p>
-                  <p className="text-xs">Conductor will decompose it into buildable units with dependencies</p>
+                  <p className="text-sm">Describe your game and start a build</p>
+                  <p className="text-xs">Conductor splits it into systems, builds each one, then plays the result to check it works</p>
                 </div>
               ) : (
                 <div className="space-y-2 pr-2">
+                  {selectedUnit && (
+                    <div className="rounded-xl border border-primary/30 bg-primary/5 p-4 text-xs space-y-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-sm">{selectedUnit.title || selectedUnit.id}</span>
+                        <button className="ml-auto text-muted-foreground hover:text-foreground" onClick={() => { setSelectedUnit(null); setUnitDetail(null); }} aria-label="Close details"><X className="h-3.5 w-3.5" /></button>
+                      </div>
+                      {!unitDetail ? <div className="text-muted-foreground">Loading…</div> : (
+                        <>
+                          <p className="text-muted-foreground">{unitDetail.summary}</p>
+                          {unitDetail.deliverables?.length > 0 && <div><span className="text-muted-foreground">Deliverables: </span>{unitDetail.deliverables.join(", ")}</div>}
+                          {unitDetail.contracts_in?.length > 0 && <div><span className="text-muted-foreground">Uses: </span>{unitDetail.contracts_in.join(", ")}</div>}
+                          {(unitDetail.events || []).slice(0, 6).map((e: any, i: number) => (
+                            <div key={i} className="font-mono text-[10px] text-muted-foreground">{String(e.kind || "")} {e.created_at ? `· ${new Date(e.created_at).toLocaleTimeString()}` : ""}</div>
+                          ))}
+                        </>
+                      )}
+                    </div>
+                  )}
                   <AnimatePresence>
                     {plan.units.map((unit, i) => {
                       const state = String(unitStates[unit.id] || unit.status || "PENDING").toUpperCase();
@@ -753,30 +870,22 @@ export function ConductorPage() {
           <TabsContent value="contracts" className="flex-1 min-h-0 mt-0">
             <ScrollArea className="h-full p-4">
               {!plan ? (
-                <div className="text-center text-muted-foreground text-sm py-20 opacity-40">Generate a plan to see contracts</div>
+                <div className="text-center text-muted-foreground text-sm py-20 opacity-40">Start a build to see contracts</div>
+              ) : contractList.length === 0 ? (
+                <div className="text-center text-muted-foreground text-sm py-20 opacity-40">No contracts yet</div>
               ) : (
                 <div className="space-y-2">
-                  {plan.units.map(unit => {
-                    if (unit.contracts_out.length === 0) return null;
-                    return (
-                      <div key={unit.id} className="border rounded-xl p-4 bg-card">
-                        <div className="flex items-center gap-2 mb-2">
-                          <FileText className="w-4 h-4 text-purple-400" />
-                          <span className="font-medium text-sm">{unit.title}</span>
-                          <Badge variant="outline" className="text-[10px] ml-auto">{unit.contracts_out.length} contracts</Badge>
-                        </div>
-                        <div className="flex flex-wrap gap-1 mt-2">
-                          {unit.contracts_out.map(c => (
-                            <span key={c} className="text-[10px] px-2 py-0.5 bg-purple-500/10 text-purple-400 border border-purple-500/20 rounded">{c}</span>
-                          ))}
-                        </div>
+                  {contractList.map((c) => (
+                    <button key={c.id} onClick={() => openContract(c.id)} className="w-full text-left border rounded-xl p-3 bg-card hover:border-primary/40 transition-colors">
+                      <div className="flex items-center gap-2">
+                        <FileText className="w-4 h-4 text-primary" />
+                        <span className="font-mono text-xs">{c.id}</span>
+                        <Badge variant="outline" className="text-[10px] ml-auto">{c.kind} · v{c.version}</Badge>
                       </div>
-                    )
-                  })}
-
-                  {plan.units.every(u => u.contracts_out.length === 0) && (
-                    <div className="text-center text-muted-foreground text-sm py-20 opacity-40">No contracts generated yet</div>
-                  )}
+                      {c.owner_unit && <div className="text-[10px] text-muted-foreground mt-1">owned by {c.owner_unit}</div>}
+                      {contractBody && contractBody.id === c.id && <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-muted p-2.5 font-mono text-[11px] whitespace-pre-wrap">{contractBody.body}</pre>}
+                    </button>
+                  ))}
                 </div>
               )}
             </ScrollArea>

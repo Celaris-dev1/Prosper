@@ -1,7 +1,8 @@
 import { create } from "zustand";
 
 const DEFAULT_BASE_URL = "/prosper-api";
-const DEFAULT_SECRET = "prospernwo";
+// No built-in secret: the first load on this machine asks the backend for its own (see ensureLocalAuth in lib/prosper.ts).
+const DEFAULT_SECRET = "";
 
 function getInitialBaseUrl(): string {
   const saved = localStorage.getItem("prosper_baseUrl") || "";
@@ -14,11 +15,7 @@ function getInitialBaseUrl(): string {
 
 function getInitialSecret(): string {
   const saved = localStorage.getItem("prosper_secret") || "";
-  if (!saved) {
-    localStorage.setItem("prosper_secret", DEFAULT_SECRET);
-    return DEFAULT_SECRET;
-  }
-  return saved;
+  return saved || DEFAULT_SECRET;
 }
 
 interface ConnectionState {

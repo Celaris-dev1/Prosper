@@ -8,8 +8,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { Save, LogOut } from "lucide-react";
+import { MORE_TOOLS } from "@/lib/tools";
 
-export function SettingsPage() {
+export function SettingsPage({ onNavigate }: { onNavigate?: (tab: string) => void }) {
   const { baseUrl, secret, setConnection, clearConnection } = useConnection();
   
   const [formUrl, setFormUrl] = useState(baseUrl);
@@ -91,7 +92,27 @@ export function SettingsPage() {
   return (
     <ScrollArea className="h-full w-full">
         <div className="max-w-4xl mx-auto space-y-6 pb-12">
-            
+            {onNavigate && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>More tools</CardTitle>
+                        <p className="text-sm text-muted-foreground">Everything else Prosper can do. You never need these to build a game.</p>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        {MORE_TOOLS.map((g) => (
+                            <div key={g.group}>
+                                <div className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">{g.group}</div>
+                                <div className="flex flex-wrap gap-2">
+                                    {g.items.map((i) => (
+                                        <Button key={i.id} size="sm" variant="outline" onClick={() => onNavigate(i.id)}>{i.label}</Button>
+                                    ))}
+                                </div>
+                            </div>
+                        ))}
+                    </CardContent>
+                </Card>
+            )}
+
             <Card>
                 <CardHeader>
                     <CardTitle>Prosper Backend Connection</CardTitle>

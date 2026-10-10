@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ensureLocalAuth } from "@/lib/prosper";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -60,6 +61,8 @@ import { LLMProvidersPage } from "@/pages/LLMProvidersPage";
 const queryClient = new QueryClient();
 
 function AppContent() {
+  const [authReady, setAuthReady] = useState(false);
+  useEffect(() => { ensureLocalAuth().finally(() => setAuthReady(true)); }, []);
   const [activeTab, setActiveTab] = useState(() =>
     localStorage.getItem("prosper_active_tab") || "chat"
   );
@@ -88,7 +91,7 @@ function AppContent() {
     localStorage.setItem("prosper_active_tab", tab);
   };
 
-  if (checking) return (
+  if (checking || !authReady) return (
     <div className="min-h-screen bg-background flex items-center justify-center">
       <div className="text-muted-foreground text-sm animate-pulse">Starting Prosper…</div>
     </div>
@@ -106,7 +109,7 @@ function AppContent() {
       case "conductor":  return <ConductorPage />;
       case "arcade":     return <ArcadePage />;
       case "creative":   return <CreativePage />;
-      case "settings":   return <SettingsPage />;
+      case "settings":   return <SettingsPage onNavigate={navigate} />;
 
       // ── HIDDEN MENU (Advanced/Knowledge/Interact) ──────────────
       // Interact (Advanced)

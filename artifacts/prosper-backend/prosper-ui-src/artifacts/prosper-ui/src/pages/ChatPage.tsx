@@ -1,142 +1,152 @@
-"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp, History, Trash2, Wrench, Sparkles } from "lucide-react";
+import { prosperRequest } from "@/lib/prosper";
+import { LogoMark } from "@/components/Logo";
+import { Button } from "@/components/ui/button";
 
-import React, { useState, useEffect } from 'react';
-import ChatPanel from '../components/ChatPanel';
-
-interface MCPTool {
-  name: string;
-  description: string;
-  server: string;
+interface Msg {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  tool_name?: string;
+  tool_result?: string;
 }
+interface Tool { name: string; description: string; server?: string }
 
-const ChatPage: React.FC = () => {
-  const [tools, setTools] = useState<MCPTool[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+const IDEAS = [
+  "A tiny roguelike where every floor rewrites one rule",
+  "A cozy farming game with a day and night cycle",
+  "A neon twin-stick shooter with one-button dodge",
+  "A 3D racing game on a floating island track",
+];
 
-  // Fetch tools on mount
+export default function ChatPage() {
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tools, setTools] = useState<Tool[]>([]);
+  const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+
   useEffect(() => {
-    fetchTools();
+    prosperRequest("/chat/tools").then(async (r) => r.ok && setTools((await r.json()).tools || [])).catch(() => {});
+    box.current?.focus();
   }, []);
+  useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [msgs, busy]);
 
-  const fetchTools = async () => {
+  const slash = input.startsWith("/") ? input.slice(1).split(" ")[0] : null;
+  const suggestions = useMemo(
+    () => (slash === null || input.includes(" ") ? [] : tools.filter((t) => t.name.toLowerCase().includes(slash.toLowerCase())).slice(0, 6)),
+    [slash, input, tools],
+  );
+
+  const loadHistory = async () => {
+    const r = await prosperRequest("/api/chat/history?limit=50").catch(() => null);
+    if (r?.ok) setMsgs(((await r.json()).history || []).map((m: any, i: number) => ({ id: m.id || String(i), role: m.role, content: m.content, tool_name: m.tool_name, tool_result: m.response })));
+  };
+
+  const send = async (text = input) => {
+    const message = text.trim();
+    if (!message || busy) return;
+    setMsgs((m) => [...m, { id: `u${Date.now()}`, role: "user", content: message }]);
+    setInput("");
+    setBusy(true);
     try {
-      setIsLoading(true);
-      const response = await fetch('/api/chat/tools');
-      if (response.ok) {
-        const data = await response.json();
-        setTools(data.tools || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch tools:', error);
+      const r = await prosperRequest("/chat/send", { method: "POST", body: JSON.stringify({ message, mode: "auto", use_mcp: true }) });
+      const d = await r.json().catch(() => ({}));
+      setMsgs((m) => [...m, { id: `a${Date.now()}`, role: "assistant", content: r.ok ? d.response : `Something went wrong: ${d.detail || d.error || r.status}`, tool_name: d.tool_name, tool_result: d.tool_result }]);
+    } catch (e: any) {
+      setMsgs((m) => [...m, { id: `a${Date.now()}`, role: "assistant", content: `Could not reach Prosper: ${e?.message || "network error"}` }]);
     } finally {
-      setIsLoading(false);
+      setBusy(false);
+      box.current?.focus();
     }
   };
 
-  // Group tools by prefix
-  const groupedTools = tools.reduce((acc, tool) => {
-    const prefix = tool.name.split('__')[0];
-    if (!acc[prefix]) {
-      acc[prefix] = [];
-    }
-    acc[prefix].push(tool);
-    return acc;
-  }, {} as Record<string, MCPTool[]>);
+  const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Tab" && suggestions.length) { e.preventDefault(); setInput(`/${suggestions[0].name} `); }
+    else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 p-4">
-      <div className="max-w-6xl mx-auto">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Chat with Prosper</h1>
-            <p className="text-gray-600 dark:text-gray-400 mt-1">
-              Use natural language or /commands to interact with all MCP tools
-            </p>
-          </div>
-          <button
-            onClick={fetchTools}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
-          >
-            Refresh Tools ({tools.length})
-          </button>
-        </div>
-
-        {/* Tool Categories */}
-        <div className="bg-gray-100 dark:bg-gray-800 rounded-lg p-4 mb-6">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Available Tools</h2>
-
-          {isLoading ? (
-            <div className="text-center py-4">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto" />
-              <p className="text-gray-600 dark:text-gray-400 mt-2">Loading tools...</p>
+    <div className="mx-auto flex h-[calc(100vh-7.5rem)] min-h-[420px] w-full max-w-3xl flex-col">
+      <div className="flex-1 overflow-y-auto pr-1">
+        {msgs.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-6 text-center">
+            <LogoMark size={56} />
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight">What do you want to build?</h1>
+              <p className="mt-1.5 text-sm text-muted-foreground">Describe a game in plain words. For a full build with live progress, open Conductor.</p>
             </div>
-          ) : Object.keys(groupedTools).length === 0 ? (
-            <p className="text-gray-500 dark:text-gray-400 text-center py-4">
-              No MCP tools connected. Connect servers via MCP Settings.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {Object.entries(groupedTools).map(([prefix, prefixTools]) => (
-                <div key={prefix} className="bg-white dark:bg-gray-700 rounded-lg p-3">
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className="text-blue-600 dark:text-blue-400 font-mono font-semibold">{prefix}</span>
-                    <span className="text-xs bg-gray-200 dark:bg-gray-600 px-2 py-1 rounded">{prefixTools.length} tools</span>
-                  </div>
-                  <div className="space-y-1">
-                    {prefixTools.slice(0, 5).map((tool) => (
-                      <div key={tool.name} className="text-sm">
-                        <code className="text-blue-600 dark:text-blue-400 font-mono">{tool.name}</code>
-                        <span className="text-gray-500 dark:text-gray-400"> - {tool.description.slice(0, 40)}...</span>
-                      </div>
-                    ))}
-                    {prefixTools.length > 5 && (
-                      <div className="text-xs text-gray-500 dark:text-gray-400">
-                        +{prefixTools.length - 5} more
-                      </div>
-                    )}
-                  </div>
-                </div>
+            <div className="grid w-full max-w-xl gap-2 sm:grid-cols-2">
+              {IDEAS.map((idea) => (
+                <button key={idea} onClick={() => send(idea)} className="flex items-start gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-left text-sm text-card-foreground transition-colors hover:border-primary/50 hover:bg-primary/5">
+                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+                  {idea}
+                </button>
               ))}
             </div>
-          )}
-        </div>
-
-        {/* Instructions */}
-        <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-4 mb-6">
-          <h3 className="font-semibold text-blue-800 dark:text-blue-200 mb-2">How to use:</h3>
-          <ul className="list-disc list-inside text-blue-700 dark:text-blue-300 space-y-1 text-sm">
-            <li>Type normal messages for chat</li>
-            <li>Type <code className="bg-blue-200 dark:bg-blue-800 px-1 rounded">/tool_name</code> to call a specific tool</li>
-            <li>Type <code className="bg-blue-200 dark:bg-blue-800 px-1 rounded">/</code> to see tool suggestions</li>
-            <li>Use JSON for complex arguments: <code className="bg-blue-200 dark:bg-blue-800 px-1 rounded">{'{{"key": "value"}}'}</code></li>
-            <li>Or simple args: <code className="bg-blue-200 dark:bg-blue-800 px-1 rounded">/tool arg1=value arg2=value</code></li>
-          </ul>
-          <div className="mt-3 text-sm">
-            <strong className="text-blue-800 dark:text-blue-200">Examples:</strong>
-            <div className="mt-1 space-y-1">
-              <code className="block bg-blue-200 dark:bg-blue-800 px-2 py-1 rounded text-xs">
-                /design__generate_landing_page {'{{"title": "My Game", "theme": "dark"}}'}
-              </code>
-              <code className="block bg-blue-200 dark:bg-blue-800 px-2 py-1 rounded text-xs">
-                /slides__generate_presentation {'{{"topic": "Game Design", "slides": 10}}'}
-              </code>
-              <code className="block bg-blue-200 dark:bg-blue-800 px-2 py-1 rounded text-xs">
-                /docs__generate_readme {'{{"project": "My Game", "features": ["multiplayer"]}}'}
-              </code>
-            </div>
           </div>
-        </div>
+        ) : (
+          <div className="flex flex-col gap-4 py-2">
+            {msgs.map((m) => (
+              <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${m.role === "user" ? "bg-primary text-primary-foreground" : "border border-border bg-card text-card-foreground"}`}>
+                  {m.tool_name && (
+                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground"><Wrench className="h-3 w-3" aria-hidden />{m.tool_name}</div>
+                  )}
+                  <div className="whitespace-pre-wrap break-words">{m.content}</div>
+                  {m.tool_result && m.tool_result !== m.content && (
+                    <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-2.5 font-mono text-xs text-muted-foreground">{m.tool_result.slice(0, 1200)}</pre>
+                  )}
+                </div>
+              </div>
+            ))}
+            {busy && (
+              <div className="flex justify-start">
+                <div className="flex gap-1 rounded-2xl border border-border bg-card px-4 py-3" aria-label="Prosper is thinking">
+                  {[0, 150, 300].map((d) => <span key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground" style={{ animationDelay: `${d}ms` }} />)}
+                </div>
+              </div>
+            )}
+            <div ref={end} />
+          </div>
+        )}
+      </div>
 
-        {/* Chat Panel */}
-        <div className="fixed bottom-0 right-0 w-full max-w-md">
-          <ChatPanel />
+      <div className="relative pt-3">
+        {suggestions.length > 0 && (
+          <div className="absolute bottom-full left-0 right-0 mb-2 overflow-hidden rounded-xl border border-border bg-popover shadow-lg">
+            {suggestions.map((t) => (
+              <button key={t.name} onClick={() => { setInput(`/${t.name} `); box.current?.focus(); }} className="flex w-full items-baseline gap-3 px-3.5 py-2 text-left text-sm hover:bg-muted">
+                <span className="font-mono text-xs text-primary">/{t.name}</span>
+                <span className="truncate text-xs text-muted-foreground">{t.description}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex items-end gap-2 rounded-2xl border border-border bg-card p-2 transition-colors focus-within:border-primary/60">
+          <textarea
+            ref={box}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={onKey}
+            rows={1}
+            placeholder="Describe a game, or type / for tools"
+            className="max-h-40 min-h-[40px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm outline-none placeholder:text-muted-foreground"
+          />
+          <Button size="icon" onClick={() => send()} disabled={busy || !input.trim()} aria-label="Send" className="h-9 w-9 shrink-0 rounded-xl">
+            <ArrowUp className="h-4 w-4" />
+          </Button>
         </div>
-
-        {/* Spacer for fixed chat panel */}
-        <div className="h-96" />
+        <div className="mt-2 flex items-center justify-between px-1 text-[11px] text-muted-foreground">
+          <span>{tools.length ? `${tools.length} tools connected` : "Enter to send, Shift+Enter for a new line"}</span>
+          <span className="flex gap-3">
+            <button onClick={loadHistory} className="flex items-center gap-1 hover:text-foreground"><History className="h-3 w-3" />History</button>
+            <button onClick={() => setMsgs([])} className="flex items-center gap-1 hover:text-foreground"><Trash2 className="h-3 w-3" />Clear</button>
+          </span>
+        </div>
       </div>
     </div>
   );
-};
-
-export default ChatPage;
+}

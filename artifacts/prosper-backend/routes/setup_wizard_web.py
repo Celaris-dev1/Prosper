@@ -20,7 +20,7 @@ import os
 from pathlib import Path
 from typing import Dict, Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -69,6 +69,29 @@ def ready_info() -> Dict[str, object]:
 @router.get("/api/state")
 async def state():
     return {"licence": _licence(), "providers": _providers_state(), "ready": ready_info(), "release": release.is_release(), "version": os.getenv("PROSPER_VERSION", "0.1.0")}
+
+
+@router.get("/api/local-secret")
+async def local_secret(request: Request):
+    """Hand the browser UI on this same machine the secret it needs for the API, creating one the first time.
+
+    Only the machine itself may ask (the auth middleware lets /setup through on loopback only), and only a page this server served: CORS here
+    is open, so another website must not be able to read the secret. A request from another origin, or a cross-site fetch, is refused."""
+    origin = request.headers.get("origin")
+    if origin and origin.split("://", 1)[-1] != request.headers.get("host", ""):
+        return JSONResponse({"detail": "Not allowed from another origin."}, status_code=403)
+    if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+        return JSONResponse({"detail": "Not allowed from another site."}, status_code=403)
+    if request.headers.get("x-prosper-local") != "1":
+        return JSONResponse({"detail": "Missing local header."}, status_code=403)
+    import secrets as _secrets
+    secret = os.environ.get("PROSPER_SECRET_KEY") or setup_env.read_env().get("PROSPER_SECRET_KEY") or ""
+    if not secret:
+        secret = _secrets.token_urlsafe(32)
+        setup_env.write_env({"PROSPER_SECRET_KEY": secret})
+    elif not os.environ.get("PROSPER_SECRET_KEY"):
+        os.environ["PROSPER_SECRET_KEY"] = secret
+    return JSONResponse({"secret": secret}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/checks")
