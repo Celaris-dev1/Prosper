@@ -28,6 +28,12 @@ def run_first_time_setup():
     if not should_run_setup_wizard():
         return True
 
+    # The browser setup page (/setup, routes/setup_wizard_web.py) replaces the terminal wizard: a customer never sees a command line.
+    # The terminal wizard stays only for whoever asks for it with PROSPER_TERMINAL_SETUP=1.
+    if os.getenv("PROSPER_TERMINAL_SETUP", "") != "1":
+        print("Prosper is not configured yet: open http://localhost:%s/setup to finish setup." % (os.getenv("PORT") or "8000"))
+        return True
+
     print("\n" + "="*60)
     print("🚀 Prosper - First Time Setup")
     print("="*60 + "\n")

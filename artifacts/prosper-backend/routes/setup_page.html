@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Set up Prosper</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 72'%3E%3Crect width='72' height='72' rx='16' fill='%232563eb'/%3E%3Cpath d='M24 18v36l28-18z' fill='white'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:hsl(220 23% 97%); --fg:hsl(222 47% 11%); --muted:hsl(222 16% 40%); --card:#fff; --line:hsl(220 23% 88%);
+  --primary:hsl(221 83% 53%); --primary-fg:#fff; --primary-soft:hsl(221 83% 96%); --primary-line:hsl(221 83% 85%);
+  --ok:hsl(152 60% 36%); --ok-soft:hsl(152 60% 95%); --warn:hsl(32 90% 40%); --warn-soft:hsl(40 100% 94%); --bad:hsl(0 72% 48%); --bad-soft:hsl(0 90% 96%);
+  --shadow:0 1px 2px rgba(15,23,42,.05),0 12px 32px rgba(37,99,235,.08);
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:hsl(224 30% 8%); --fg:hsl(220 30% 94%); --muted:hsl(220 14% 65%); --card:hsl(224 26% 12%); --line:hsl(224 20% 22%);
+  --primary:hsl(217 91% 62%); --primary-fg:hsl(224 40% 8%); --primary-soft:hsl(221 45% 17%); --primary-line:hsl(221 50% 32%);
+  --ok:hsl(152 55% 52%); --ok-soft:hsl(152 40% 14%); --warn:hsl(38 90% 60%); --warn-soft:hsl(38 40% 14%); --bad:hsl(0 80% 66%); --bad-soft:hsl(0 40% 15%);
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.35);
+}}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);line-height:1.5;-webkit-font-smoothing:antialiased;
+  background-image:radial-gradient(900px 420px at 15% -10%,hsl(221 83% 53%/.12),transparent 60%),radial-gradient(700px 380px at 100% 0,hsl(262 83% 63%/.08),transparent 60%);background-repeat:no-repeat}
+.shell{max-width:980px;margin:0 auto;padding:32px 20px 56px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:28px}
+.mark{width:36px;height:36px;border-radius:10px;background:var(--primary);display:grid;place-items:center;box-shadow:0 6px 18px hsl(221 83% 53%/.35)}
+.brand{font-weight:700;font-size:1.15rem;letter-spacing:-.01em}
+.ver{margin-left:auto;font-size:.78rem;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:var(--card)}
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:24px;align-items:start}
+@media (max-width:760px){.layout{grid-template-columns:1fr}}
+.steps{list-style:none;display:flex;flex-direction:column;gap:4px;position:sticky;top:20px}
+@media (max-width:760px){.steps{flex-direction:row;overflow-x:auto;position:static;gap:6px}.steps .lbl{display:none}.steps li{flex:0 0 auto}}
+.steps li{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;color:var(--muted);font-weight:500;font-size:.92rem}
+.steps li .dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:.78rem;font-weight:700;border:1.5px solid var(--line);background:var(--card);flex:none}
+.steps li.active{background:var(--primary-soft);color:var(--fg)}
+.steps li.active .dot{border-color:var(--primary);color:var(--primary)}
+.steps li.done .dot{background:var(--primary);border-color:var(--primary);color:var(--primary-fg)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:32px;box-shadow:var(--shadow)}
+@media (max-width:520px){.card{padding:22px}}
+.pane{display:none}.pane.on{display:block;animation:in .28s ease}
+@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.eyebrow{font-size:.74rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--primary);margin-bottom:8px}
+h1{font-size:1.6rem;letter-spacing:-.02em;line-height:1.2;margin-bottom:8px;text-wrap:balance}
+.lead{color:var(--muted);margin-bottom:24px;max-width:56ch}
+.list{display:flex;flex-direction:column;gap:10px;margin-bottom:26px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px}
+.row .t{font-weight:600;font-size:.93rem}.row .d{font-size:.84rem;color:var(--muted);overflow-wrap:anywhere}
+.ico{width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:.85rem;font-weight:700}
+.ico.ok{background:var(--ok-soft);color:var(--ok)}.ico.warn{background:var(--warn-soft);color:var(--warn)}.ico.bad{background:var(--bad-soft);color:var(--bad)}
+.ico.wait{border:2.5px solid var(--primary-line);border-top-color:var(--primary);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+label{display:block;font-size:.84rem;font-weight:600;margin:0 0 6px}
+input,select{width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;outline:none;transition:border-color .15s,box-shadow .15s}
+input:focus{border-color:var(--primary);box-shadow:0 0 0 4px hsl(221 83% 53%/.16)}
+.pin{font-size:1.4rem;letter-spacing:.14em;text-align:center;font-weight:600;text-transform:uppercase;font-variant-numeric:tabular-nums}
+.hint{font-size:.82rem;color:var(--muted);margin-top:8px}
+.msg{margin-top:14px;padding:12px 14px;border-radius:12px;font-size:.9rem;display:none}
+.msg.show{display:block}.msg.ok{background:var(--ok-soft);color:var(--ok)}.msg.bad{background:var(--bad-soft);color:var(--bad)}.msg.warn{background:var(--warn-soft);color:var(--warn)}.msg.info{background:var(--primary-soft);color:var(--primary)}
+.actions{display:flex;gap:10px;margin-top:26px;flex-wrap:wrap}
+button{font:inherit;font-weight:600;border-radius:12px;padding:12px 20px;cursor:pointer;border:1.5px solid var(--line);background:var(--card);color:var(--fg);transition:transform .08s,box-shadow .15s,background .15s}
+button:hover:not(:disabled){border-color:var(--primary-line);background:var(--primary-soft)}
+button:active:not(:disabled){transform:translateY(1px)}
+button.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-fg);box-shadow:0 6px 16px hsl(221 83% 53%/.3)}
+button.primary:hover:not(:disabled){background:var(--primary);filter:brightness(1.08)}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:3px solid hsl(221 83% 53%/.45);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:20px}
+.pv{position:relative;text-align:left;padding:12px 14px;border-radius:12px}
+.pv .n{font-weight:600;font-size:.92rem}.pv .s{font-size:.76rem;color:var(--muted);margin-top:2px;line-height:1.35}
+.pv.sel{border-color:var(--primary);background:var(--primary-soft);box-shadow:0 0 0 3px hsl(221 83% 53%/.14)}
+.pv .tick{position:absolute;top:10px;right:10px;width:18px;height:18px;border-radius:50%;background:var(--ok);color:#fff;font-size:.7rem;display:none;place-items:center}
+.pv.has .tick{display:grid}
+.keyrow{display:flex;gap:8px}.keyrow input{flex:1;min-width:0}.keyrow button{padding:0 14px;flex:none}
+details{margin-top:14px}summary{cursor:pointer;font-size:.86rem;color:var(--muted);font-weight:500}
+details .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}@media (max-width:520px){details .two{grid-template-columns:1fr}}
+.bar{height:10px;border-radius:99px;background:var(--primary-soft);overflow:hidden;margin:6px 0 22px;border:1px solid var(--primary-line)}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--primary),hsl(262 83% 63%));border-radius:99px;transition:width .5s ease}
+.big{display:grid;place-items:center;width:72px;height:72px;border-radius:50%;background:var(--ok-soft);color:var(--ok);font-size:2rem;margin-bottom:18px}
+.sum{display:grid;gap:8px;margin:20px 0}
+.sum div{display:flex;justify-content:space-between;gap:16px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;font-size:.92rem}
+.sum span:first-child{color:var(--muted)}
+.foot{text-align:center;color:var(--muted);font-size:.8rem;margin-top:22px}
+.sr{position:absolute;left:-9999px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div class="mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 7 7" shape-rendering="crispEdges"><path d="M0 0h1v7H0zM1 1h1v5H1zM2 1h1v5H2zM3 2h1v3H3zM4 2h1v3H4zM5 3h1v1H5z" fill="#fff"/></svg></div>
+    <div class="brand">Prosper</div>
+    <div class="ver" id="ver">Setup</div>
+  </header>
+
+  <div class="layout">
+    <ol class="steps" id="steps" aria-label="Setup steps">
+      <li data-s="0"><span class="dot">1</span><span class="lbl">Welcome</span></li>
+      <li data-s="1"><span class="dot">2</span><span class="lbl">Activate</span></li>
+      <li data-s="2"><span class="dot">3</span><span class="lbl">AI provider</span></li>
+      <li data-s="3"><span class="dot">4</span><span class="lbl">Install</span></li>
+      <li data-s="4"><span class="dot">5</span><span class="lbl">Ready</span></li>
+    </ol>
+
+    <main class="card">
+      <!-- 0 welcome -->
+      <section class="pane" data-p="0">
+        <div class="eyebrow">Step 1 of 5</div>
+        <h1>Welcome to Prosper</h1>
+        <p class="lead">A few quick steps and you can build games. First we make sure this computer is ready.</p>
+        <div class="list" id="checks"></div>
+        <div class="msg" id="checksMsg"></div>
+        <div class="actions"><button class="primary" id="b0" disabled>Continue</button></div>
+      </section>
+
+      <!-- 1 activate -->
+      <section class="pane" data-p="1">
+        <div class="eyebrow">Step 2 of 5</div>
+        <h1>Activate your licence</h1>
+        <p class="lead">Enter the PIN from your purchase email. It looks like <b>ABCD-EF23-GH45</b>.</p>
+        <div id="licDone" class="msg ok"></div>
+        <form id="pinForm" autocomplete="off">
+          <label for="pin">Licence PIN</label>
+          <input id="pin" class="pin" inputmode="text" maxlength="14" placeholder="XXXX-XXXX-XXXX" spellcheck="false" aria-describedby="pinHint">
+          <div class="hint" id="pinHint">Your PIN is tied to this computer when you activate. You need an internet connection for this step.</div>
+          <div class="msg" id="pinMsg" role="alert"></div>
+          <div class="actions"><button type="button" id="back1">Back</button><button class="primary" id="b1" type="submit">Activate</button></div>
+        </form>
+        <div class="actions" id="licNext" style="display:none"><button type="button" id="back1b">Back</button><button class="primary" id="b1n">Continue</button></div>
+      </section>
+
+      <!-- 2 provider -->
+      <section class="pane" data-p="2">
+        <div class="eyebrow">Step 3 of 5</div>
+        <h1>Connect an AI provider</h1>
+        <p class="lead">Prosper uses your own AI account to write games, so you pay the provider directly. Pick one and paste its key. You can add more later.</p>
+        <div class="grid" id="pgrid"></div>
+        <div id="pform" style="display:none">
+          <label for="pkey" id="pkeyLabel">API key</label>
+          <div class="keyrow"><input id="pkey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"><button type="button" id="peek" aria-label="Show or hide the key">Show</button></div>
+          <details><summary>Advanced: custom address or model</summary>
+            <div class="two"><div><label for="pbase">Address</label><input id="pbase" spellcheck="false"></div><div><label for="pmodel">Model</label><input id="pmodel" spellcheck="false" placeholder="Leave empty for the default"></div></div>
+          </details>
+          <div class="msg" id="pmsg" role="alert"></div>
+          <div class="actions"><button type="button" id="ptest">Test key</button><button type="button" class="primary" id="psave">Save key</button></div>
+        </div>
+        <div class="actions"><button type="button" id="back2">Back</button><button class="primary" id="b2" disabled>Continue</button></div>
+      </section>
+
+      <!-- 3 install -->
+      <section class="pane" data-p="3">
+        <div class="eyebrow">Step 4 of 5</div>
+        <h1>Setting everything up</h1>
+        <p class="lead">This takes a minute or two. You can leave this page open and make a coffee.</p>
+        <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="barWrap"><i id="bar"></i></div>
+        <div class="list" id="isteps"></div>
+        <div class="msg" id="imsg" role="alert"></div>
+        <div class="actions"><button class="primary" id="retry" style="display:none">Try again</button></div>
+      </section>
+
+      <!-- 4 ready -->
+      <section class="pane" data-p="4">
+        <div class="big" aria-hidden="true">✓</div>
+        <div class="eyebrow">All set</div>
+        <h1>Prosper is ready</h1>
+        <p class="lead">Describe a game and Prosper builds it. Nothing else to configure.</p>
+        <div class="sum" id="sum"></div>
+        <div class="actions"><button class="primary" id="open">Open Prosper</button></div>
+      </section>
+    </main>
+  </div>
+  <p class="foot">Your keys stay on this computer, in a private file only you can read.</p>
+</div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const api=async(p,o={})=>{const r=await fetch(p,{headers:{'Content-Type':'application/json'},...o});let j={};try{j=await r.json()}catch(e){}return{ok:r.ok,status:r.status,j}};
+let step=0, state=null, providers=[], sel=null;
+
+function go(n){
+  step=n;
+  $$('.pane').forEach(p=>p.classList.toggle('on',+p.dataset.p===n));
+  $$('#steps li').forEach(li=>{const i=+li.dataset.s;li.classList.toggle('active',i===n);li.classList.toggle('done',i<n);li.querySelector('.dot').textContent=i<n?'✓':i+1});
+  try{history.replaceState(null,'','#'+n)}catch(e){}
+  window.scrollTo({top:0,behavior:'smooth'});
+  if(n===0)runChecks(); if(n===1)showLicence(); if(n===2)showProviders(); if(n===3)startInstall(); if(n===4)showDone();
+}
+function msg(el,kind,text){el.className='msg '+kind+(text?' show':'');el.textContent=text||''}
+function ic(k){return `<span class="ico ${k}">${{ok:'✓',warn:'!',bad:'×',wait:''}[k]}</span>`}
+
+async function refresh(){const r=await api('/setup/api/state');state=r.j;$('#ver').textContent='Version '+(state.version||'0.1.0');return state}
+
+/* 0 welcome */
+async function runChecks(){
+  $('#checks').innerHTML='<div class="row">'+ic('wait')+'<div><div class="t">Checking this computer…</div></div></div>';$('#b0').disabled=true;
+  const r=await api('/setup/api/checks');const items=(r.j.items||[]);
+  $('#checks').innerHTML=items.map(i=>`<div class="row">${ic(i.ok?'ok':(i.blocking?'bad':'warn'))}<div><div class="t">${i.label}</div><div class="d">${i.detail}</div></div></div>`).join('');
+  const bad=items.filter(i=>!i.ok&&i.blocking), soft=items.filter(i=>!i.ok&&!i.blocking);
+  if(bad.length)msg($('#checksMsg'),'bad','Prosper cannot continue yet: '+bad.map(b=>b.label).join(', ')+'.');
+  else if(soft.length)msg($('#checksMsg'),'warn','You can continue, but: '+soft.map(s=>s.detail).join(' '));
+  else msg($('#checksMsg'),'ok','');
+  $('#b0').disabled=!r.j.can_continue;
+}
+$('#b0').onclick=async()=>{await refresh();go(1)};
+
+/* 1 activate */
+function showLicence(){
+  const l=state.licence;const done=l.active;
+  $('#pinForm').style.display=done?'none':'block';$('#licNext').style.display=done?'flex':'none';
+  const ld=$('#licDone');
+  if(done){ld.className='msg ok show';ld.textContent=l.bypass?'Developer build: the licence check is switched off here.':`Activated${l.customer?' for '+l.customer:''}. Plan: ${l.tier}${l.expires?' · renews '+String(l.expires).slice(0,10):''}.`}
+  else{ld.className='msg';ld.textContent='';setTimeout(()=>$('#pin').focus(),50)}
+}
+$('#pin').addEventListener('input',e=>{let v=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12);e.target.value=v.replace(/(.{4})(?=.)/g,'$1-')});
+$('#pinForm').addEventListener('submit',async e=>{
+  e.preventDefault();const pin=$('#pin').value.trim();
+  if(pin.replace(/-/g,'').length<12){msg($('#pinMsg'),'bad','The PIN has 12 letters and numbers, like ABCD-EF23-GH45.');return}
+  const b=$('#b1');b.disabled=true;b.textContent='Activating…';msg($('#pinMsg'),'info','Contacting the activation server…');
+  const r=await api('/activation/activate',{method:'POST',body:JSON.stringify({pin})});
+  b.disabled=false;b.textContent='Activate';
+  if(r.ok&&r.j.activated){await refresh();showLicence();setTimeout(()=>go(2),900);return}
+  const why={404:'We could not find that PIN. Check it and try again.',403:r.j.detail||'This PIN cannot be used.',503:'Cannot reach the activation server. Check your internet connection.',504:'The activation server took too long. Try again in a moment.'}[r.status]||r.j.detail||'Activation failed. Try again.';
+  msg($('#pinMsg'),'bad',why);
+});
+$('#back1').onclick=$('#back1b').onclick=()=>go(0);$('#b1n').onclick=()=>go(2);
+
+/* 2 providers */
+async function showProviders(){
+  if(!providers.length)providers=(await api('/setup/api/providers')).j.providers||[];
+  await refresh();drawProviders();
+}
+function drawProviders(){
+  const has=Object.fromEntries((state.providers||[]).map(p=>[p.id,p]));
+  $('#pgrid').innerHTML=providers.map(p=>`<button type="button" class="pv ${sel===p.id?'sel':''} ${has[p.id]?.configured?'has':''}" data-id="${p.id}"><span class="tick">✓</span><div class="n">${p.label}</div><div class="s">${p.note}</div></button>`).join('');
+  $$('#pgrid .pv').forEach(b=>b.onclick=()=>pick(b.dataset.id));
+  $('#b2').disabled=!(state.providers||[]).some(p=>p.configured);
+}
+function pick(id){
+  sel=id;const p=providers.find(x=>x.id===id);const cur=(state.providers||[]).find(x=>x.id===id);
+  $('#pform').style.display='block';$('#pkeyLabel').textContent=p.label+' API key';
+  $('#pkey').value='';$('#pkey').placeholder=cur?.configured?`Saved (${cur.masked}). Paste a new key to replace it`:'Paste your key';
+  $('#pbase').value=p.base;$('#pmodel').value='';$('#pmodel').placeholder=p.model||'Leave empty for the default';
+  msg($('#pmsg'),'info','');drawProviders();setTimeout(()=>$('#pkey').focus(),30);
+}
+$('#peek').onclick=()=>{const k=$('#pkey');const show=k.type==='password';k.type=show?'text':'password';$('#peek').textContent=show?'Hide':'Show'};
+function body(){return JSON.stringify({provider:sel,key:$('#pkey').value,base:$('#pbase').value||null,model:$('#pmodel').value||null})}
+$('#ptest').onclick=async()=>{
+  if(!$('#pkey').value.trim()){msg($('#pmsg'),'bad','Paste your key first.');return}
+  const b=$('#ptest');b.disabled=true;b.textContent='Testing…';msg($('#pmsg'),'info','Asking the provider…');
+  const r=await api('/setup/api/provider/test',{method:'POST',body:body()});b.disabled=false;b.textContent='Test key';
+  msg($('#pmsg'),r.j.ok?(r.j.warn?'warn':'ok'):'bad',(r.j.ok?'✓ ':'')+(r.j.detail||'No answer.'));
+};
+$('#psave').onclick=async()=>{
+  if(!$('#pkey').value.trim()){msg($('#pmsg'),'bad','Paste your key first.');return}
+  const b=$('#psave');b.disabled=true;
+  const t=await api('/setup/api/provider/test',{method:'POST',body:body()});
+  if(!t.j.ok){b.disabled=false;msg($('#pmsg'),'bad',(t.j.detail||'The key did not work.')+' Fix it and try again.');return}
+  const r=await api('/setup/api/provider/save',{method:'POST',body:body()});b.disabled=false;
+  if(r.ok){msg($('#pmsg'),t.j.warn?'warn':'ok','✓ Saved. '+(t.j.warn?t.j.detail:'You can add another provider or continue.'));$('#pkey').value='';await refresh();drawProviders()}
+  else msg($('#pmsg'),'bad',r.j.detail||'Could not save the key.');
+};
+$('#back2').onclick=()=>go(1);$('#b2').onclick=()=>go(3);
+
+/* 3 install */
+let poll=null;
+function drawInstall(s){
+  $('#bar').style.width=(s.percent||0)+'%';$('#barWrap').setAttribute('aria-valuenow',s.percent||0);
+  $('#isteps').innerHTML=(s.steps||[]).map(x=>`<div class="row">${ic({done:'ok',running:'wait',pending:'wait',warn:'warn',error:'bad'}[x.status]||'wait')}<div><div class="t">${x.label}</div><div class="d">${x.detail||(x.status==='pending'?'Waiting':'')}</div></div></div>`).join('');
+}
+async function startInstall(){
+  $('#retry').style.display='none';msg($('#imsg'),'info','');
+  const r=await api('/setup/api/install/start',{method:'POST'});drawInstall(r.j);
+  clearInterval(poll);
+  poll=setInterval(async()=>{
+    const s=(await api('/setup/api/install/status')).j;drawInstall(s);
+    if(s.finished){clearInterval(poll);
+      if(s.ok){setTimeout(()=>go(4),700)}
+      else{const bad=(s.steps||[]).find(x=>x.status==='error');msg($('#imsg'),'bad',bad?bad.label+': '+bad.detail:'Something went wrong.');$('#retry').style.display='inline-block'}}
+  },900);
+}
+$('#retry').onclick=startInstall;
+
+/* 4 ready */
+async function showDone(){
+  await refresh();const l=state.licence;const names=(state.providers||[]).filter(p=>p.configured).map(p=>(providers.find(x=>x.id===p.id)||{label:p.id}).label);
+  $('#sum').innerHTML=`<div><span>Licence</span><span>${l.bypass?'Developer build':(l.tier?l.tier[0].toUpperCase()+l.tier.slice(1):'—')}</span></div><div><span>AI provider</span><span>${names.join(', ')||'—'}</span></div><div><span>Version</span><span>${state.version||'0.1.0'}</span></div>`;
+}
+$('#open').onclick=()=>{location.href='/'};
+
+(async()=>{
+  providers=(await api('/setup/api/providers')).j.providers||[];await refresh();
+  const h=parseInt((location.hash||'').slice(1));go(Number.isInteger(h)&&h>=0&&h<=4&&h<=(state.ready?.ok?4:3)?h:0);
+})();
+</script>
+</body>
+</html>

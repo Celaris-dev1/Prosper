@@ -386,6 +386,13 @@ async def auth_middleware(request: Request, call_next):
     if request.headers.get("X-Forwarded-User"):
         return await call_next(request)
 
+    # First-run setup and activation: a new installation has no secret yet, so these two are open to the machine itself only.
+    # A request that came through a proxy (X-Forwarded-For) or from another host still needs the secret.
+    if ((path == "/setup" or path.startswith(("/setup/", "/activation/")))
+            and request.client and request.client.host in ("127.0.0.1", "::1")
+            and not request.headers.get("X-Forwarded-For")):
+        return await call_next(request)
+
     # Public paths
     if path in ["/", "/health", "/status", "/status/summary", "/user/settings/github", "/favicon.ico", "/favicon.png", "/favicon.svg"] or path.startswith("/assets") or path.startswith("/user/settings") or path.startswith("/game/assets") or path.startswith("/builds") or (_dev_mode() and (path.startswith("/api/chat") or path.startswith("/chat"))):
         return await call_next(request)
