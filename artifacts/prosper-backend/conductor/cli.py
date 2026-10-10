@@ -34,7 +34,14 @@ from .stitcher import Stitcher
 
 
 def _workspace() -> Path:
-    return Path(os.environ.get("PROSPER_WORKSPACE", "/workspace"))
+    """Where builds and the state database live: PROSPER_WORKSPACE, else /workspace when it exists (the dev and server layout),
+    else a folder inside the install, so a customer machine with no /workspace (every Windows PC) still works."""
+    env = os.environ.get("PROSPER_WORKSPACE")
+    if env:
+        return Path(env)
+    if Path("/workspace").is_dir():
+        return Path("/workspace")
+    return Path(__file__).resolve().parents[1] / "data" / "conductor"
 
 
 def _store() -> Store:

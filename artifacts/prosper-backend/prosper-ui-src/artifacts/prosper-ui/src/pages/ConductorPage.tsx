@@ -188,9 +188,13 @@ export function ConductorPage() {
 
   const findPlayable = async () => {
     if (!plan) return;
-    for (const p of candidatePlayPaths(plan.spec.id)) {
+    // The backend already knows where the playable file is; ask it first. The /builds mount only answers GET, so probing uses GET too.
+    const known = projects.find((x) => x.id === plan.spec.id) as { play_url?: string | null } | undefined;
+    const fresh = known?.play_url ? known : (await prosperFetch("/api/conductor/projects").then((r) => (r.projects || []).find((x: any) => x.id === plan.spec.id)).catch(() => undefined));
+    const candidates = [fresh?.play_url, ...candidatePlayPaths(plan.spec.id)].filter(Boolean) as string[];
+    for (const p of candidates) {
       try {
-        const r = await fetch(backendUrl(p), { method: "HEAD" });
+        const r = await fetch(backendUrl(p), { method: "GET", cache: "no-store" });
         if (r.ok) { setPlayUrl(p); setPlayOpen(true); return; }
       } catch { /* keep probing */ }
     }
@@ -707,6 +711,12 @@ export function ConductorPage() {
 
       {/* Main Content - Units Tabs */}
       <div className="flex-1 flex flex-col min-h-0">
+        {/* In-browser game player: above the tabs so it is the first thing seen */}
+        {playOpen && playUrl && plan && (
+          <div className="mb-3 scroll-mt-20" ref={(el) => { el?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
+            <GamePlayer src={playUrl} title={plan.spec.title} onClose={() => setPlayOpen(false)} />
+          </div>
+        )}
         <AnimatePresence>
           {repair && <JulesPanel state={repair} onPlay={gamePlayable ? () => findPlayable() : undefined} />}
         </AnimatePresence>
@@ -939,12 +949,6 @@ export function ConductorPage() {
           </TabsContent>
         </Tabs>
 
-        {/* In-browser game player */}
-        {playOpen && playUrl && plan && (
-          <div className="mt-3">
-            <GamePlayer src={playUrl} title={plan.spec.title} onClose={() => setPlayOpen(false)} />
-          </div>
-        )}
       </div>
     </div>
   );

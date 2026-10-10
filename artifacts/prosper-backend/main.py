@@ -675,7 +675,10 @@ app = _StripBackendPrefix()
 # ── Build output static serving (in-browser game player) ──────────────
 import fastapi.staticfiles as _staticfiles
 from starlette.routing import Mount as _Mount
-_builds_root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "conductor", "projects")
+# Serve the folder the conductor actually writes builds to (its workspace), not a fixed path: otherwise "Play in browser" finds nothing.
+from conductor.cli import _workspace as _conductor_workspace
+_builds_root = os.path.join(str(_conductor_workspace()), "projects")
+os.makedirs(_builds_root, exist_ok=True)
 if os.path.isdir(_builds_root):
     _builds_mount = _Mount("/builds", _staticfiles.StaticFiles(directory=_builds_root, html=True), name="builds")
     # Insert at the FRONT of the route list so it always precedes the
