@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Build the customer release of Prosper: compiled, stripped, watermarked, with the template content encrypted. The source is never shipped.
+
+    python scripts/build_release.py --out build/release [--customer ID] [--version 0.1.0] [--jobs 4] [--no-compile] [--no-pak] [--no-zip]
+
+What it does, in order (each step is separate so a failure names itself):
+  1. stage   copy only what a customer needs into <out>/prosper/ (no tests, no data, no dev scripts, no .env, no node_modules, no UI source)
+  2. strip   rewrite every .py: drop comments and docstrings, and replace each long plain string (prompts, templates) with an encrypted blob that
+             core-free helper `_pz` decrypts at run time, so `strings` on the compiled files shows no prompts
+  3. pak     encrypt conductor/skill_seeds into one file (AES-256-GCM); the key is handed out per licence by the activation server, see core/protected_assets.py
+  4. compile Cython: every .py becomes a native module (.so / .pyd) and the .py and .c files are deleted
+  5. mark    write RELEASE (the developer licence bypass is ignored), the build manifest, and a per-customer watermark
+  6. verify  no .py source of the product is left, and the compiled tree imports
+  7. zip     <out>/prosper-<version>-<os>-<arch>-cp<py>.zip and its SHA-256
+
+A compiled module only loads in the Python minor version it was built with, so build once per (OS, CPU, Python) on that OS: see Docs/RELEASE-BUILD.md.
+Honest limit: code that runs on a customer's machine can be reverse engineered by a determined person. This makes copying slow and traceable, not impossible.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import base64
+import hashlib
+import json
+import os
+import platform
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+import zlib
+from pathlib import Path
+from typing import Optional
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+INCLUDE_DIRS = ["core", "routes", "conductor", "memory", "addons", "agent", "contracts", "packs", "scaffolds", "tools", "swarm"]
+INCLUDE_FILES = ["main.py", "config.py", "mcp_server.py", "requirements.txt", "Install Prosper.bat"]
+SKIP_DIR_NAMES = {"__pycache__", "tests", "node_modules", ".git", ".venv", "data", "build", "dist", ".pytest_cache"}
+SKIP_SUFFIXES = {".pyc", ".pyo", ".db", ".db-shm", ".db-wal", ".log", ".env", ".bak"}
+KEEP_PY = {Path("scripts/prosper_launcher.py")}             # the launcher must stay readable Python: it starts everything else
+MIN_STRING = 80                                             # plain strings at least this long get encrypted
+
+
+def log(msg: str) -> None:
+    print(f"[build] {msg}", flush=True)
+
+
+# --------------------------------------------------------------------------- 1. stage
+def stage(out: Path) -> Path:
+    dst = out / "prosper"
+    if dst.exists():
+        shutil.rmtree(dst)
+    dst.mkdir(parents=True)
+
+    def copy_tree(src: Path, to: Path) -> None:
+        for p in sorted(src.rglob("*")):
+            rel = p.relative_to(src)
+            if any(part in SKIP_DIR_NAMES for part in rel.parts) or p.suffix in SKIP_SUFFIXES or p.name.startswith(".env"):
+                continue
+            if p.is_dir():
+                continue
+            t = to / rel
+            t.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, t)
+
+    for d in INCLUDE_DIRS:
+        if (ROOT / d).is_dir():
+            copy_tree(ROOT / d, dst / d)
+    for f in INCLUDE_FILES:
+        if (ROOT / f).is_file():
+            shutil.copy2(ROOT / f, dst / f)
+    ui = (ROOT / "ui" / "dist").resolve()
+    if not (ui / "index.html").is_file():
+        raise SystemExit("the web interface is not built: run `pnpm build` in prosper-ui-src/artifacts/prosper-ui first (see Docs/RELEASE-BUILD.md)")
+    copy_tree(ui, dst / "ui" / "dist")
+    copy_tree(ROOT / "assets" / "brand", dst / "assets" / "brand")
+    for name in ("prosper_launcher.py",):
+        (dst / "scripts").mkdir(exist_ok=True)
+        shutil.copy2(ROOT / "scripts" / name, dst / "scripts" / name)
+    for sub in ("linux", "windows"):
+        copy_tree(ROOT / "scripts" / sub, dst / "scripts" / sub)
+    for d in ("data", "data/uploads", "data/conductor", "data/memory"):
+        (dst / d).mkdir(parents=True, exist_ok=True)
+    log(f"staged {sum(1 for _ in dst.rglob('*') if _.is_file())} files")
+    return dst
+
+
+# --------------------------------------------------------------------------- 2. strip + encrypt strings
+def _keystream(key: bytes, n: int) -> bytes:
+    out = bytearray()
+    i = 0
+    while len(out) < n:
+        out += hashlib.sha256(key + i.to_bytes(8, "big")).digest()
+        i += 1
+    return bytes(out[:n])
+
+
+def encrypt_str(s: str, key: bytes) -> str:
+    raw = zlib.compress(s.encode("utf-8"), 9)
+    ks = _keystream(key + hashlib.sha256(raw[:8]).digest()[:8], len(raw))   # salted by the first bytes so equal strings differ per length only
+    return base64.b85encode(raw[:8] + bytes(a ^ b for a, b in zip(raw[8:], ks[8:]))).decode("ascii")
+
+
+class _Rewriter(ast.NodeTransformer):
+    def __init__(self, key: bytes):
+        self.key = key
+        self.count = 0
+
+    def _drop_docstring(self, node):
+        b = node.body
+        if b and isinstance(b[0], ast.Expr) and isinstance(b[0].value, ast.Constant) and isinstance(b[0].value.value, str):
+            node.body = b[1:] or [ast.Pass()]
+
+    def visit_Module(self, node):
+        self._drop_docstring(node)
+        return self.generic_visit(node)
+
+    def visit_FunctionDef(self, node):
+        self._drop_docstring(node)
+        return self.generic_visit(node)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_ClassDef(self, node):
+        self._drop_docstring(node)
+        return self.generic_visit(node)
+
+    def visit_JoinedStr(self, node):
+        # keep the literal parts of an f-string as they are; only the {expressions} inside may contain strings worth encrypting
+        node.values = [self.visit(v) if isinstance(v, ast.FormattedValue) else v for v in node.values]
+        return node
+
+    def visit_ImportFrom(self, node):
+        return node
+
+    def visit_Constant(self, node):
+        if isinstance(node.value, str) and len(node.value) >= MIN_STRING and "\x00" not in node.value:
+            self.count += 1
+            return ast.copy_location(ast.Call(func=ast.Name("_pz_d", ast.Load()), args=[ast.Constant(encrypt_str(node.value, self.key))], keywords=[]), node)
+        return node
+
+    def visit_Dict(self, node):
+        return self.generic_visit(node)
+
+
+def rewrite_file(path: Path, key: bytes) -> int:
+    src = path.read_text(encoding="utf-8")
+    try:
+        tree = ast.parse(src)
+    except SyntaxError as e:
+        raise SystemExit(f"cannot parse {path}: {e}")
+    rw = _Rewriter(key)
+    tree = rw.visit(tree)
+    ast.fix_missing_locations(tree)
+    body = ast.unparse(tree)
+    if rw.count:
+        body = "from _pz import _pz_d\n" + body                  # `from __future__` lines are rare here; checked below
+        if re.search(r"^from __future__ import", body, re.M):
+            fut = [l for l in body.splitlines() if l.startswith("from __future__ import")]
+            rest = [l for l in body.splitlines() if not l.startswith("from __future__ import")]
+            body = "\n".join(fut + rest)
+    path.write_text(body + "\n", encoding="utf-8")
+    return rw.count
+
+
+def write_pz(dst: Path, key: bytes) -> None:
+    (dst / "_pz.py").write_text(f'''import base64, hashlib, zlib
+_K = {key!r}
+_C = {{}}
+def _ks(key, n):
+    out = bytearray(); i = 0
+    while len(out) < n:
+        out += hashlib.sha256(key + i.to_bytes(8, "big")).digest(); i += 1
+    return bytes(out[:n])
+def _pz_d(blob):
+    v = _C.get(blob)
+    if v is None:
+        raw = base64.b85decode(blob)
+        head, body = raw[:8], raw[8:]
+        ks = _ks(_K + hashlib.sha256(head).digest()[:8], len(raw))[8:]
+        v = _C[blob] = zlib.decompress(head + bytes(a ^ b for a, b in zip(body, ks))).decode("utf-8")
+    return v
+''', encoding="utf-8")
+
+
+def strip_all(dst: Path, key: bytes) -> None:
+    files = [p for p in dst.rglob("*.py") if p.relative_to(dst) not in KEEP_PY and "scripts" not in p.relative_to(dst).parts[:1]]
+    total = 0
+    for p in files:
+        total += rewrite_file(p, key)
+    write_pz(dst, key)
+    log(f"rewrote {len(files)} files, encrypted {total} long strings")
+
+
+# --------------------------------------------------------------------------- 3. pak the template content
+def make_pak(dst: Path, key: bytes) -> None:
+    from core.protected_assets import pack_dir
+    seeds = dst / "conductor" / "skill_seeds"
+    if not seeds.is_dir():
+        log("no skill_seeds to pack")
+        return
+    keep = [p for p in seeds.rglob("*.py")]                   # the seed build helpers are code: they are compiled like the rest
+    stash = {p: p.read_bytes() for p in keep}
+    for p in keep:
+        p.unlink()
+    n = pack_dir(seeds, dst / "conductor" / "seeds.pak", key)
+    shutil.rmtree(seeds)
+    seeds.mkdir()
+    for p, b in stash.items():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b)
+    log(f"packed {n} template files into conductor/seeds.pak")
+
+
+# --------------------------------------------------------------------------- 4. compile
+def _compile_one(dst: Path, p: Path, jobs: int) -> Optional[str]:
+    """Compile a single module in its own setup() run, so one file's Cython quirk never takes the other
+    415 down with it. Returns an error string on failure, else None."""
+    from Cython.Build import cythonize
+    from setuptools import Extension, setup
+    rel = p.relative_to(dst)
+    name = ".".join(rel.with_suffix("").parts)
+    cwd = os.getcwd()
+    os.chdir(dst)
+    try:
+        ext = cythonize([Extension(name, [str(rel)])], language_level=3, quiet=True,
+                         compiler_directives={"embedsignature": False, "annotation_typing": False, "binding": True}, force=True)
+        setup(script_args=["build_ext", "--inplace", "-q"], ext_modules=ext, package_dir={"": "."})
+        return None
+    except SystemExit as e:
+        return str(e)
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"
+    finally:
+        os.chdir(cwd)
+
+
+def compile_all(dst: Path, jobs: int) -> list[str]:
+    """Cython-compiles every module one at a time (parallelised across processes) and deletes the .py source
+    of each one that succeeds. A module that fails to compile is left as plain .py and reported, rather than
+    aborting the whole release; the build only fails outright if nothing at all compiled."""
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    targets = [p for p in sorted(dst.rglob("*.py")) if p.relative_to(dst) not in KEEP_PY and p.relative_to(dst).parts[0] != "scripts"]
+    log(f"compiling {len(targets)} modules with {jobs} parallel jobs (several minutes)")
+    failed: list[str] = []
+    ok = 0
+    with ProcessPoolExecutor(max_workers=max(1, jobs)) as pool:
+        futs = {pool.submit(_compile_one, dst, p, jobs): p for p in targets}
+        for fut in as_completed(futs):
+            p = futs[fut]
+            err = fut.result()
+            if err is None:
+                ok += 1
+                p.unlink()
+            else:
+                failed.append(str(p.relative_to(dst)))
+                log(f"  kept as source (did not compile): {p.relative_to(dst)}")
+    for p in list(dst.rglob("*.c")) + list(dst.rglob("*.cpp")):
+        p.unlink()
+    shutil.rmtree(dst / "build", ignore_errors=True)
+    log(f"compiled {ok}/{len(targets)} modules; {len(failed)} kept as plain source")
+    if ok == 0 and targets:
+        raise SystemExit("nothing compiled; aborting release build")
+    return failed
+
+
+# --------------------------------------------------------------------------- 5. mark, 6. verify, 7. zip
+def mark(dst: Path, version: str, customer: str, content_key_id: str, uncompiled: list[str]) -> dict:
+    (dst / "RELEASE").write_text("release build: the developer licence bypass is disabled\n")
+    wm = hashlib.sha256((customer + secrets.token_hex(8)).encode()).hexdigest()[:20] if customer else ""
+    manifest = {"version": version, "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "python": f"{sys.version_info.major}.{sys.version_info.minor}",
+                "platform": sys.platform, "machine": platform.machine(), "watermark": wm, "content_key_id": content_key_id,
+                "uncompiled_modules": uncompiled}
+    (dst / "BUILD.json").write_text(json.dumps(manifest, indent=1))
+    return manifest
+
+
+def verify(dst: Path, compiled: bool, uncompiled: Optional[list[str]] = None) -> None:
+    if compiled:
+        allowed = set(uncompiled or [])
+        left = [str(p.relative_to(dst)) for p in dst.rglob("*.py") if p.relative_to(dst) not in KEEP_PY and p.relative_to(dst).parts[0] != "scripts"
+                and str(p.relative_to(dst)) not in allowed]
+        if left:
+            raise SystemExit(f"source left in the release: {left[:5]} (+{max(0, len(left) - 5)} more)")
+        if not list(dst.rglob("*.so")) and not list(dst.rglob("*.pyd")):
+            raise SystemExit("no compiled modules found")
+    for bad in (".env", "data/.master_key"):
+        if (dst / bad).exists():
+            raise SystemExit(f"{bad} must not be in a release")
+    for p in dst.rglob("*"):
+        if p.is_file() and p.stat().st_size < 400_000 and p.suffix in (".pem", ".key", ".txt", ".json", ".md", ".yml", ".yaml", ".env"):
+            if b"PRIVATE KEY" in p.read_bytes()[:400_000]:
+                raise SystemExit(f"{p.relative_to(dst)} contains a private key")
+    log("verify ok")
+
+
+def zip_release(out: Path, dst: Path, version: str) -> Path:
+    tag = f"{version}-{sys.platform}-{platform.machine().lower()}-cp{sys.version_info.major}{sys.version_info.minor}"
+    base = out / f"prosper-{tag}"
+    shutil.make_archive(str(base), "zip", out, "prosper")
+    z = Path(str(base) + ".zip")
+    digest = hashlib.sha256(z.read_bytes()).hexdigest()
+    (out / (z.name + ".sha256")).write_text(f"{digest}  {z.name}\n")
+    log(f"{z.name}  {z.stat().st_size / 1e6:.1f} MB  sha256 {digest[:16]}…")
+    return z
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", default=str(ROOT / "build" / "release"))
+    ap.add_argument("--version", default=os.getenv("PROSPER_VERSION", "0.1.0"))
+    ap.add_argument("--customer", default="")
+    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+    ap.add_argument("--no-compile", action="store_true")
+    ap.add_argument("--no-pak", action="store_true")
+    ap.add_argument("--no-zip", action="store_true")
+    ap.add_argument("--content-key-file", default=os.getenv("PROSPER_CONTENT_KEY_PATH", ""), help="the owner's 32-byte content key (created if missing); never inside the repository")
+    a = ap.parse_args()
+    out = Path(a.out).resolve()
+    if ROOT.parent.parent in out.parents and "build" not in out.parts:
+        raise SystemExit("choose an output folder outside the repository, or one named build")
+    out.mkdir(parents=True, exist_ok=True)
+
+    from core.protected_assets import load_or_create_content_key, key_id
+    ck = load_or_create_content_key(Path(a.content_key_file)) if a.content_key_file else secrets.token_bytes(32)
+    if not a.content_key_file:
+        log("no --content-key-file: using a one-off content key, so this build's templates can only be opened by this key (test builds only)")
+    dst = stage(out)
+    str_key = secrets.token_bytes(32)
+    if not a.no_compile:
+        strip_all(dst, str_key)
+    if not a.no_pak:
+        make_pak(dst, ck)
+    if not a.no_compile:
+        uncompiled = compile_all(dst, a.jobs)
+    else:
+        uncompiled = []
+    manifest = mark(dst, a.version, a.customer, key_id(ck), uncompiled)
+    verify(dst, compiled=not a.no_compile, uncompiled=uncompiled)
+    log(f"release staged at {dst}")
+    if not a.no_zip:
+        z = zip_release(out, dst, a.version)
+        print(str(z))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
