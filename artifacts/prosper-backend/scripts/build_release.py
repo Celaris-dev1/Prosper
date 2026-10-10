@@ -230,7 +230,7 @@ def _compile_one(dst: Path, p: Path, jobs: int) -> Optional[str]:
     try:
         ext = cythonize([Extension(name, [str(rel)])], language_level=3, quiet=True,
                          compiler_directives={"embedsignature": False, "annotation_typing": False, "binding": True}, force=True)
-        setup(script_args=["build_ext", "--inplace", "-q"], ext_modules=ext, package_dir={"": "."})
+        setup(script_args=["build_ext", "--inplace", "-q", "--build-temp", f"build/tmp-{name}"], ext_modules=ext, package_dir={"": "."})
         return None
     except SystemExit as e:
         return str(e)
@@ -238,6 +238,9 @@ def _compile_one(dst: Path, p: Path, jobs: int) -> Optional[str]:
         return f"{type(e).__name__}: {e}"
     finally:
         os.chdir(cwd)
+        shutil.rmtree(dst / "build" / f"tmp-{name}", ignore_errors=True)   # keep disk use flat: the .o files are not needed once the .so exists
+        for c in (dst / rel.with_suffix(".c"), dst / rel.with_suffix(".cpp")):
+            c.unlink(missing_ok=True)
 
 
 def compile_all(dst: Path, jobs: int) -> list[str]:
