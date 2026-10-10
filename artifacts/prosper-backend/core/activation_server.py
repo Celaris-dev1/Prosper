@@ -16,12 +16,15 @@ from __future__ import annotations
 
 import hashlib
 import base64
+import hmac
+import json
 import os
 import time
 from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 from core import pin_generator as pins
@@ -38,6 +41,11 @@ class _Activate(BaseModel):
 
 class _Verify(BaseModel):
     token: str
+
+
+class _DownloadLink(BaseModel):
+    pin: str
+    platform: str = "linux"
 
 
 class _Deactivate(BaseModel):
@@ -121,5 +129,89 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
     @app.post("/deactivate")
     def deactivate(b: _Deactivate):
         return {"freed": pins.remove_machine(b.pin.strip().upper(), b.machine_id.strip())}
+
+    # ---- private download: PIN -> short-lived signed link -> a copy stamped with this customer's mark
+    release_dir = Path(os.getenv("PROSPER_RELEASE_DIR", "")) if os.getenv("PROSPER_RELEASE_DIR") else None
+    link_secret = (os.getenv("PROSPER_DOWNLOAD_SECRET", "").encode() or hashlib.sha256(b"prosper-download|" + (key or b"")).digest())
+    LINK_SECONDS = 900
+    MAX_STAMPS_PER_DAY = 5
+    issued: dict = {}
+
+    def _platforms() -> dict:
+        """{'linux': file, 'windows': file, ...} from the zips in the release folder: prosper-<version>-<sys>-<arch>-cp<py>.zip"""
+        out: dict = {}
+        if not release_dir or not release_dir.is_dir():
+            return out
+        names = {"linux": "linux", "win32": "windows", "darwin": "macos"}
+        for f in sorted(release_dir.glob("prosper-*.zip")):
+            for tag, label in names.items():
+                if f"-{tag}-" in f.name:
+                    out[label] = f
+        return out
+
+    def _sign(payload: dict) -> str:
+        body = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")
+        return body + "." + hmac.new(link_secret, body.encode(), hashlib.sha256).hexdigest()
+
+    def _unsign(token: str) -> dict:
+        try:
+            body, sig = token.rsplit(".", 1)
+            if not hmac.compare_digest(sig, hmac.new(link_secret, body.encode(), hashlib.sha256).hexdigest()):
+                raise ValueError
+            payload = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        except Exception:
+            raise HTTPException(403, "this download link is not valid")
+        if now() > payload.get("exp", 0):
+            raise HTTPException(410, "this download link has expired: ask for a new one")
+        return payload
+
+    def _entitled(pin: str) -> dict:
+        rec = pins.lookup_pin(pin)
+        if rec is None:
+            raise HTTPException(404, "PIN not found")
+        if rec.get("revoked"):
+            raise HTTPException(403, "This PIN was revoked. Contact support.")
+        if rec.get("payment_failed"):
+            raise HTTPException(403, "The last payment for this licence failed. Update your payment method, then try again.")
+        if _term_over(rec, now()):
+            raise HTTPException(403, "This licence's paid term has ended. Renew it, then try again.")
+        return rec
+
+    @app.get("/download", response_class=HTMLResponse)
+    def download_page():
+        from core.download_page import PAGE
+        return PAGE
+
+    @app.post("/download/link")
+    def download_link(b: _DownloadLink):
+        pin = b.pin.strip().upper()
+        _entitled(pin)
+        files = _platforms()
+        f = files.get(b.platform)
+        if f is None:
+            raise HTTPException(404, f"no {b.platform} build is published yet" + (f" (available: {', '.join(sorted(files))})" if files else ""))
+        day = int(now() // 86400)
+        n = issued.get((pin, day), 0)
+        if n >= MAX_STAMPS_PER_DAY:
+            raise HTTPException(429, "Too many downloads today for this licence. Try again tomorrow or contact support.")
+        issued[(pin, day)] = n + 1
+        token = _sign({"j": _jti(pin), "p": pin, "pf": b.platform, "exp": int(now()) + LINK_SECONDS})
+        return {"url": f"/dl/{token}", "expires_in": LINK_SECONDS, "filename": f.name, "platforms": sorted(files)}
+
+    @app.get("/dl/{token}")
+    def download(token: str):
+        from core.release_stamp import stamp_zip
+        payload = _unsign(token)
+        pin = payload["p"]
+        rec = _entitled(pin)                                     # re-checked: a PIN revoked after the link was made gets nothing
+        f = _platforms().get(payload["pf"])
+        if f is None or release_dir is None:
+            raise HTTPException(404, "that build is no longer published")
+        cache = release_dir / "issued"
+        cache.mkdir(parents=True, exist_ok=True)
+        out = cache / f"{_jti(pin)}-{int(f.stat().st_mtime)}-{f.name}"
+        if not out.is_file():
+            stamp_zip(f, out, rec.get("customer_email") or pin, release_dir / "watermarks.jsonl")
+        return FileResponse(out, media_type="application/zip", filename=f.name)
 
     return app

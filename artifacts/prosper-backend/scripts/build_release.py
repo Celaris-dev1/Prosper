@@ -42,12 +42,16 @@ INCLUDE_DIRS = ["core", "routes", "conductor", "memory", "addons", "agent", "con
 INCLUDE_FILES = ["main.py", "config.py", "mcp_server.py", "requirements.txt", "Install Prosper.bat"]
 SKIP_DIR_NAMES = {"__pycache__", "tests", "node_modules", ".git", ".venv", "data", "build", "dist", ".pytest_cache"}
 SKIP_SUFFIXES = {".pyc", ".pyo", ".db", ".db-shm", ".db-wal", ".log", ".env", ".bak"}
+OWNER_ONLY = {Path("core/activation_server.py"), Path("core/release_stamp.py")}   # the licence service and the stamping tool stay with the owner
 KEEP_PY = {Path("scripts/prosper_launcher.py")}             # the launcher must stay readable Python: it starts everything else
 MIN_STRING = 80                                             # plain strings at least this long get encrypted
 
 
 def log(msg: str) -> None:
     print(f"[build] {msg}", flush=True)
+
+
+from core.release_stamp import WM_PLACEHOLDER, ledger as _ledger, make_wm, patch_wm  # noqa: E402
 
 
 # --------------------------------------------------------------------------- 1. stage
@@ -61,6 +65,8 @@ def stage(out: Path) -> Path:
         for p in sorted(src.rglob("*")):
             rel = p.relative_to(src)
             if any(part in SKIP_DIR_NAMES for part in rel.parts) or p.suffix in SKIP_SUFFIXES or p.name.startswith(".env"):
+                continue
+            if (Path(src.name) / rel) in OWNER_ONLY or (src.name == "core" and Path("core") / rel in OWNER_ONLY):
                 continue
             if p.is_dir():
                 continue
@@ -84,6 +90,7 @@ def stage(out: Path) -> Path:
         shutil.copy2(ROOT / "scripts" / name, dst / "scripts" / name)
     for sub in ("linux", "windows"):
         copy_tree(ROOT / "scripts" / sub, dst / "scripts" / sub)
+    (dst / "core" / "_wm.py").write_text(f'WM = "{WM_PLACEHOLDER}"\n', encoding="utf-8")
     for d in ("data", "data/uploads", "data/conductor", "data/memory"):
         (dst / d).mkdir(parents=True, exist_ok=True)
     log(f"staged {sum(1 for _ in dst.rglob('*') if _.is_file())} files")
@@ -110,6 +117,7 @@ class _Rewriter(ast.NodeTransformer):
     def __init__(self, key: bytes):
         self.key = key
         self.count = 0
+        self.ident = 0
 
     def _drop_docstring(self, node):
         b = node.body
@@ -151,6 +159,15 @@ class _Rewriter(ast.NodeTransformer):
         call = ast.Call(func=ast.Attribute(ast.Constant(""), "join", ast.Load()), args=[ast.List(parts, ast.Load())], keywords=[])
         return ast.copy_location(call, node)
 
+    def visit_Call(self, node):
+        """`(a or {}).items()` crashes Cython's dict-iteration optimiser: pass the operand through an identity helper first."""
+        node = self.generic_visit(node)
+        f = node.func
+        if isinstance(f, ast.Attribute) and f.attr in ("items", "values", "keys") and isinstance(f.value, ast.BoolOp):
+            self.ident += 1
+            f.value = ast.Call(func=ast.Name("_pz_i", ast.Load()), args=[f.value], keywords=[])
+        return node
+
     def visit_ImportFrom(self, node):
         return node
 
@@ -174,14 +191,16 @@ def rewrite_file(path: Path, key: bytes) -> int:
     tree = rw.visit(tree)
     ast.fix_missing_locations(tree)
     body = ast.unparse(tree)
-    if rw.count:
-        body = "from _pz import _pz_d\n" + body                  # `from __future__` lines are rare here; checked below
-        if re.search(r"^from __future__ import", body, re.M):
-            fut = [l for l in body.splitlines() if l.startswith("from __future__ import")]
-            rest = [l for l in body.splitlines() if not l.startswith("from __future__ import")]
-            body = "\n".join(fut + rest)
+    names = (["_pz_d"] if rw.count else []) + (["_pz_i"] if rw.ident else [])
+    if names:
+        lines = body.splitlines()
+        i = 0
+        while i < len(lines) and lines[i].startswith("from __future__ import"):
+            i += 1                                                   # `from __future__` must stay first
+        lines.insert(i, "from _pz import " + ", ".join(names))
+        body = "\n".join(lines)
     path.write_text(body + "\n", encoding="utf-8")
-    return rw.count
+    return rw.count + rw.ident
 
 
 def write_pz(dst: Path, key: bytes) -> None:
@@ -193,6 +212,8 @@ def _ks(key, n):
     while len(out) < n:
         out += hashlib.sha256(key + i.to_bytes(8, "big")).digest(); i += 1
     return bytes(out[:n])
+def _pz_i(x):
+    return x
 def _pz_d(blob):
     v = _C.get(blob)
     if v is None:
@@ -279,9 +300,9 @@ def compile_all(dst: Path, jobs: int) -> list[str]:
     aborting the whole release; the build only fails outright if nothing at all compiled."""
     from concurrent.futures import ProcessPoolExecutor, as_completed
     targets = [p for p in sorted(dst.rglob("*.py")) if p.relative_to(dst) not in KEEP_PY and p.relative_to(dst).parts[0] != "scripts"]
-    models = [p for p in targets if has_pydantic_methods(p)]
+    models = [p for p in targets if has_pydantic_methods(p) or "vendor" in p.relative_to(dst).parts]   # third-party code under vendor/ is not ours to compile
     targets = [p for p in targets if p not in models]
-    log(f"{len(models)} pydantic model modules stay as stripped source")
+    log(f"{len(models)} pydantic model modules stay as source (pydantic models with methods, vendored third-party code)")
     log(f"compiling {len(targets)} modules with {jobs} parallel jobs (several minutes)")
     failed: list[str] = [str(p.relative_to(dst)) for p in models]
     ok = 0
@@ -306,13 +327,20 @@ def compile_all(dst: Path, jobs: int) -> list[str]:
 
 
 # --------------------------------------------------------------------------- 5. mark, 6. verify, 7. zip
-def mark(dst: Path, version: str, customer: str, content_key_id: str, uncompiled: list[str]) -> dict:
+def mark(dst: Path, version: str, customer: str, content_key_id: str, uncompiled: list[str], out: Optional[Path] = None) -> dict:
     (dst / "RELEASE").write_text("release build: the developer licence bypass is disabled\n")
-    wm = hashlib.sha256((customer + secrets.token_hex(8)).encode()).hexdigest()[:20] if customer else ""
+    wm = ""
+    if customer:
+        wm = make_wm(customer)
+        mods = list((dst / "core").glob("_wm*.so")) + list((dst / "core").glob("_wm*.pyd"))
+        if not mods:
+            raise SystemExit("the watermark module did not compile")
+        mods[0].write_bytes(patch_wm(mods[0].read_bytes(), wm))
+        if out is not None:
+            _ledger(out / "watermarks.jsonl", customer, wm)
     manifest = {"version": version, "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "python": f"{sys.version_info.major}.{sys.version_info.minor}",
-                "platform": sys.platform, "machine": platform.machine(), "watermark": wm, "content_key_id": content_key_id,
-                "uncompiled_modules": uncompiled}
-    (dst / "BUILD.json").write_text(json.dumps(manifest, indent=1))
+                "platform": sys.platform, "machine": platform.machine(), "content_key_id": content_key_id, "uncompiled_modules": uncompiled}
+    (dst / "BUILD.json").write_text(json.dumps(manifest, indent=1))        # no customer data here: the mark lives only inside the compiled code
     return manifest
 
 
@@ -376,7 +404,7 @@ def main() -> int:
         uncompiled = compile_all(dst, a.jobs)
     else:
         uncompiled = []
-    manifest = mark(dst, a.version, a.customer, key_id(ck), uncompiled)
+    manifest = mark(dst, a.version, a.customer, key_id(ck), uncompiled, out)
     verify(dst, compiled=not a.no_compile, uncompiled=uncompiled)
     log(f"release staged at {dst}")
     if not a.no_zip:
