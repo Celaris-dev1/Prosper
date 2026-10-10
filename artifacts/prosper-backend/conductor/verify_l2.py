@@ -456,7 +456,7 @@ def run_gdscript_tests(test_file_path: str) -> SandboxResult:
 
 [application]
 
-config/name="{unit.id}"
+config/name="{os.path.splitext(test_file_name)[0]}"
 config/icon=""
 
 [runner]

@@ -336,7 +336,7 @@ CRITICAL RULES:
 - DO NOT include any variable names from the prompt (like 'responsibilities', 'unit_context', etc.) in the generated code unless you explicitly define them"""
 
 
-def _gen_service_main(svc: ServerService, spec: GDDBuildSpec) -> str:
+def _main_context(svc: ServerService, spec: GDDBuildSpec) -> Tuple[str, str, str]:
     responsibilities = ", ".join(svc.responsibilities) or "core game service"
     unit_context = ""
     if spec.ship_classes:
@@ -346,6 +346,24 @@ def _gen_service_main(svc: ServerService, spec: GDDBuildSpec) -> str:
     if spec.combat_formulas:
         formula_context = "Combat formulas: " + "; ".join(
             f"{f.name}={f.expression}" for f in spec.combat_formulas[:3])
+    return responsibilities, unit_context, formula_context
+
+
+def _models_context(spec: GDDBuildSpec) -> Tuple[str, str]:
+    unit_info = ""
+    if spec.ship_classes:
+        unit_info = "\n".join(
+            f" {s.name}: hp={s.hp}, shield={s.shield}, armor={s.armor}, speed={s.speed}"
+            for s in spec.ship_classes
+        )
+    economy_info = ""
+    if spec.economy_rules:
+        economy_info = "\n".join(f" {r.name}={r.value} {r.unit}" for r in spec.economy_rules[:8])
+    return unit_info, economy_info
+
+
+def _gen_service_main(svc: ServerService, spec: GDDBuildSpec) -> str:
+    responsibilities, unit_context, formula_context = _main_context(svc, spec)
 
     prompt = f"""Generate a complete FastAPI main.py for the '{svc.name}' service.
 
@@ -381,15 +399,7 @@ HARDCODED VALUES YOU MUST USE IN THE GENERATED CODE:
 
 
 def _gen_service_models(svc: ServerService, spec: GDDBuildSpec) -> str:
-    unit_info = ""
-    if spec.ship_classes:
-        unit_info = "\n".join(
-            f" {s.name}: hp={s.hp}, shield={s.shield}, armor={s.armor}, speed={s.speed}"
-            for s in spec.ship_classes
-        )
-    economy_info = ""
-    if spec.economy_rules:
-        economy_info = "\n".join(f" {r.name}={r.value} {r.unit}" for r in spec.economy_rules[:8])
+    unit_info, economy_info = _models_context(spec)
 
     prompt = f"""Generate Pydantic v2 models (models.py) for the '{svc.name}' service.
 
@@ -536,6 +546,7 @@ def generate_backend(spec: GDDBuildSpec) -> BackendOutput:
                 "status": "FAILED_SYNTAX_CHECK"
             })
             # Retry once with correction prompt
+            responsibilities, unit_context, formula_context = _main_context(svc, spec)
             main_prompt = f"""Generate a complete FastAPI main.py for the '{svc.name}' service.
 
 Game: {spec.title} ({spec.genre})
@@ -571,6 +582,7 @@ CRITICAL: The generated code must be SELF-CONTAINED. Do NOT reference any variab
                 "status": "FAILED_SYNTAX_CHECK"
             })
             # Retry with correction
+            unit_info, economy_info = _models_context(spec)
             models_prompt = f"""Generate Pydantic v2 models (models.py) for the '{svc.name}' service.
 
 Game: {spec.title} ({spec.genre})

@@ -243,14 +243,31 @@ def _compile_one(dst: Path, p: Path, jobs: int) -> Optional[str]:
             c.unlink(missing_ok=True)
 
 
+def has_pydantic_methods(p: Path) -> bool:
+    """A pydantic model with its own methods cannot be compiled: Cython turns the methods into non-function objects and pydantic
+    then reads them as fields. Such modules (data models, not logic) ship as stripped source instead."""
+    try:
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+    except (SyntaxError, UnicodeDecodeError):
+        return False
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ClassDef) and any((isinstance(b, ast.Name) and b.id in ("BaseModel", "BaseSettings")) or (isinstance(b, ast.Attribute) and b.attr in ("BaseModel", "BaseSettings")) for b in n.bases):
+            if any(isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) for x in n.body):
+                return True
+    return False
+
+
 def compile_all(dst: Path, jobs: int) -> list[str]:
     """Cython-compiles every module one at a time (parallelised across processes) and deletes the .py source
     of each one that succeeds. A module that fails to compile is left as plain .py and reported, rather than
     aborting the whole release; the build only fails outright if nothing at all compiled."""
     from concurrent.futures import ProcessPoolExecutor, as_completed
     targets = [p for p in sorted(dst.rglob("*.py")) if p.relative_to(dst) not in KEEP_PY and p.relative_to(dst).parts[0] != "scripts"]
+    models = [p for p in targets if has_pydantic_methods(p)]
+    targets = [p for p in targets if p not in models]
+    log(f"{len(models)} pydantic model modules stay as stripped source")
     log(f"compiling {len(targets)} modules with {jobs} parallel jobs (several minutes)")
-    failed: list[str] = []
+    failed: list[str] = [str(p.relative_to(dst)) for p in models]
     ok = 0
     with ProcessPoolExecutor(max_workers=max(1, jobs)) as pool:
         futs = {pool.submit(_compile_one, dst, p, jobs): p for p in targets}

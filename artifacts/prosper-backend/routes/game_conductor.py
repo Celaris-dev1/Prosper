@@ -484,7 +484,7 @@ Genre: {game.genre}
 Platform: {game.platform}
 {multi_note}{mcp_research_block}
 GDD Context (from uploaded GDD):
- {gdd_context[:2000] if gdd_context else 'No GDD context provided'}
+ {(getattr(game, 'gdd_context', '') or 'No GDD context provided')[:2000]}
 
  System to build: {system_spec.name}
 Description: {system_spec.description}

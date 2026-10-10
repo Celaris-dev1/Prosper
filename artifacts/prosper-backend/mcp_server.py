@@ -688,3 +688,32 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent | ImageConte
 if __name__ == "__main__":
     print(f"[Prosper MCP Server] Connecting to {BASE_URL}", file=sys.stderr)
     asyncio.run(stdio_server(server))
+
+
+def _generate_palette(base: str, count: int = 5) -> list:
+    """count colours from the base hue: same lightness and saturation, hues spaced evenly around the wheel."""
+    import colorsys
+    h = (base or "#4F46E5").lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    try:
+        r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    except ValueError:
+        r, g, b = (0x4F / 255, 0x46 / 255, 0xE5 / 255)
+    hue, light, sat = colorsys.rgb_to_hls(r, g, b)
+    n = max(1, min(int(count or 5), 12))
+    out = []
+    for i in range(n):
+        rr, gg, bb = colorsys.hls_to_rgb((hue + i / n) % 1.0, light, sat)
+        out.append("#%02X%02X%02X" % (round(rr * 255), round(gg * 255), round(bb * 255)))
+    return out
+
+
+def _generate_logo(name: str, style: str, color: str) -> str:
+    """A simple monogram SVG: the first letter of the name on a square."""
+    from xml.sax.saxutils import escape
+    letter = escape((name or "P").strip()[:1].upper() or "P")
+    fill = color if (color or "").startswith("#") and len(color) in (4, 7) else "#4F46E5"
+    radius = 0 if style == "minimalist" else 28
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="{radius}" fill="{fill}"/>'
+            f'<text x="64" y="86" font-family="sans-serif" font-size="72" font-weight="700" text-anchor="middle" fill="#fff">{letter}</text></svg>')

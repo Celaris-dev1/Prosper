@@ -5,7 +5,7 @@ Checks textures (size, dims, PNG header), audio (size, format), scripts
 ValidationResult with severity-tagged issues and suggested fixes.
 """
 from __future__ import annotations
-import os,struct
+import os,re,struct
 from dataclasses import dataclass,field
 from pathlib import Path
 from typing import Any,Dict,List,Optional
