@@ -217,7 +217,7 @@ Every template exposes a small set of safe knobs (title, difficulty, length, see
 
 ## 11. Launch plan (target: before Oct 23)
 
-Scoped beta: Phaser + three.js, Godot "coming soon".
+Scoped beta, released as **v0.1.0**: Phaser + three.js, Godot "coming soon". The next update, v0.1.1 (section 13), is about specialised games.
 
 1. **Content freeze list:** all **[done]** packs plus `management`, `narrative_ui`, `runner`, `survivors`, `breakout` (Phaser) and one more 3D template (city builder or space trader).
 2. **Gates:** full-catalogue `regress` green, `validate` clean, all pytest suites green.
@@ -235,11 +235,37 @@ Scoped beta: Phaser + three.js, Godot "coming soon".
 - Idle/economy pacing, RPG and TD balance are tuned against bots, not humans; needs playtests.
 - Asset licence proof depends on source pages staying available; cache the licence text with the kit (done) and keep copies.
 - Medium/large composition (add-ons onto smalls) is unproven for 3D.
-- Godot and Roblox stay parked; do not promise dates.
+- Godot and Roblox stay parked until v0.1.2 and v0.1.4; do not promise dates.
 
 ---
 
-## 13. v0.1.1 (deferred on purpose; not part of the beta launch)
+## 13. v0.1.1: specialised games (month one after launch)
+
+Launch is **v0.1.0** (Phaser 2D plus experimental three.js, template-first). **v0.1.1** is the first monthly major update, planned for about one month
+after launch. Theme: **specialised games**, meaning games with their own mechanics that no template covers. Today templates build fast and look good,
+but a custom game goes through the raw unit pipeline, and that is where Prosper is weakest.
+
+Evidence (conductor DB, 2026-10-04 to 10-09): 108 projects, 304 build runs, 84 games reached the play gate and only 9 passed on the first gate. By
+last verdict, 62 are playable (Phaser 42 of 51, three.js 20 of 33). 14 of the 22 failures are `game-error`. 736 repair rounds were run across 72
+projects. The head-to-head benchmark's raw run (templates off) has not yet produced a playable game, but that run was disrupted by provider limits,
+so it is not evidence about the pipeline either way.
+
+Work, in this order:
+1. **First-try pass rate.** Group the failed games by cause, starting with `game-error`, and fix each cause in the pipeline, a template or a prompt.
+   Never hand-fix a game.
+2. **Fewer repair rounds.** Track rounds per build and drive the average down.
+3. **Custom mechanics on top of a close template.** The decomposer picks the nearest template and adds or replaces units for the new mechanic, instead
+   of building from nothing. Needs a pass over the decomposer, the add-on mechanism and the merger.
+4. **A fixed specialised-games benchmark.** 20 briefs for games with their own mechanics, run on every release, with the pass rate published.
+5. **More good builds recorded.** Every playable build, plus its repairs and failed gates, goes into the training export. A 1B to 2B model needs
+   roughly 500 good, varied builds for a first real run (our estimate, about 8 times what exists today); see `Docs/PROSPER-2B-DATASET.md`.
+
+Exit criteria (proposed, owner to confirm): at least 40% first-gate pass and at least 80% total pass on the 20-brief set, with both numbers measured
+on a fresh run, not on games the pipeline was tuned against.
+
+Rules: ship date fixed, scope flexes. Three weeks building, one week hardening. Weekly patch releases carry fixes only.
+
+### 13.1 Carried over (also deferred on purpose; take what fits the theme, the rest moves to v0.1.2)
 
 - **Generated 3D props.** The generators (TripoSR, SDXS, Tiny-SD under `conductor/asset_gen/`) work end to end again, and a mesh is now a whole,
   recognisable object (robot, crate, canister, race car), but still lumpy. To do: trim the floor slab each mesh keeps from its source picture,
@@ -259,7 +285,19 @@ Scoped beta: Phaser + three.js, Godot "coming soon".
   execution (isolation plus keys kept out of prompts), asset generation (TripoSR/SDXS weights live in the VM image, not on each tester's machine),
   build state that survives a server restart (volumes and snapshots), and public URLs for beta testers. Measure the cost per build before promising
   anything, and rotate the InstaVM key that was pasted in chat first.
-- **Godot.** `godot.arena_3d.small` fails export and no Godot binary is installed here: fix the export, tighten the gate leniency, add three more
-  templates, then take Godot off "coming soon". The gate (`conductor/godot_play.py`) and the Godot wirer already exist.
-- **Roblox.** `roblox.arena_3d.small` is a seed only: it needs a play gate (`conductor/roblox_verify.py` is the start) and a publishing story before it
-  can be offered. No dates are promised for either engine.
+
+---
+
+## 14. v0.1.2 and later (one major update a month; order is a proposal)
+
+| Version | Theme | Content |
+|---|---|---|
+| v0.1.2 | Godot 3D | Fix the `godot.arena_3d.small` export and the gate leniency, install a Godot binary in CI (none is installed here), three more templates, then take Godot off "coming soon". The gate (`conductor/godot_play.py`) and the Godot wirer already exist. |
+| v0.1.3 | Live editor plugin | Prosper writes into an open Godot editor: add scenes and scripts, run the game, read errors back and fix them. Builds on the v0.1.2 gate. |
+| v0.1.4 | Roblox 3D | `roblox.arena_3d.small` is a seed only. It needs a play gate (`conductor/roblox_verify.py` is the start) and a publishing story. Check Roblox account and creator terms first; Studio does not run on Linux, so testing goes through Roblox's cloud API or a person with Studio. |
+| v0.1.5 | Roblox Studio plugin | Same live loop as the Godot plugin. |
+| v0.1.6 | Dedicated graphics models | Hosted 3D and sprite generation first (one provider), then a consistent art style per game. Self-hosting needs a GPU box and licence checks that are not done. |
+| later | Multiplayer and publishing | Hosted publish links, subscription sign-in, online rooms, community template packs, opt-in build donation for training data. |
+
+No dates are promised for either engine. These estimates are not measured: a template batch of about ten takes one to two days; Godot export,
+gate and three templates three to five days (needs the binary); the plugins one to two weeks each.
