@@ -25,7 +25,7 @@ def test_launch_info_shows_spots_and_discord(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     from core import pin_generator as pins
     from routes import buy_page
-    monkeypatch.setenv("PROSPER_LICENSE_DIR", str(tmp_path))
+    monkeypatch.setattr(pins, "_promo_db_path", lambda: tmp_path / "promos.json")
     monkeypatch.setenv("PROSPER_DISCORD_URL", "https://discord.gg/x")
     app = FastAPI(); app.include_router(buy_page.router)
     c = TestClient(app)
