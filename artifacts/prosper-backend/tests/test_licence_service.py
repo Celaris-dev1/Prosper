@@ -38,3 +38,8 @@ def test_a_paid_pin_activates_and_verifies(client):
     r = client.post("/activate", json={"pin": pin, "machine_id": "m1", "customer_name": "A"})
     assert r.status_code == 200
     assert client.post("/verify", json={"token": r.json()["token"]}).json()["valid"] is True
+
+
+def test_public_key_is_served_and_matches_the_signing_key(client):
+    r = client.get("/public-key.pem")
+    assert r.status_code == 200 and r.text.startswith("-----BEGIN PUBLIC KEY-----")

@@ -48,6 +48,17 @@ def create_app():
     def favicon():
         return FileResponse(_ICON, media_type="image/svg+xml") if _ICON.is_file() else PlainTextResponse("", status_code=404)
 
+    @app.get("/public-key.pem", include_in_schema=False)
+    def public_key():
+        # The public half of the licence signing key. Not secret; release builds embed it.
+        from cryptography.hazmat.primitives import serialization
+        path = os.environ.get("PROSPER_LICENSE_PRIVATE_KEY_PATH", "")
+        if not path or not Path(path).is_file():
+            return PlainTextResponse("", status_code=404)
+        pub = serialization.load_pem_private_key(Path(path).read_bytes(), None).public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        return PlainTextResponse(pub.decode(), media_type="application/x-pem-file")
+
     @app.get("/", include_in_schema=False)
     def root():
         return PlainTextResponse("Prosper licence service. Buy: /buy")
