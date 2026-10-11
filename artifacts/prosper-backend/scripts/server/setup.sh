@@ -85,9 +85,9 @@ ask() {
   if [ -n "${!k:-}" ]; then setkv "$k" "${!k}"; return 0; fi      # given on the command line (KEY=value bash setup.sh): no question
   if [ -r /dev/tty ]; then
     if [ -n "$secret" ]; then
-      read -rsp "$q [${cur:+set, Enter keeps it}${cur:-empty}]: " ans </dev/tty; echo
+      read -rsp "$q [${cur:+set, Enter keeps it}${cur:-empty}]: " ans </dev/tty || true; echo
     else
-      read -rp "$q [${cur:-empty}]: " ans </dev/tty
+      read -rp "$q [${cur:-empty}]: " ans </dev/tty || true
     fi
   fi
   [ -n "$ans" ] && setkv "$k" "$ans"
