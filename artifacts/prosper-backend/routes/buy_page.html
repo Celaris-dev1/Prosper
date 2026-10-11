@@ -60,6 +60,7 @@ footer a{color:var(--accent)}
 <h1>Get Prosper</h1>
 <p class="sub">Your PIN is emailed to you as soon as the payment arrives. Pay a year at once and get two months free.</p>
 
+<div class="box" id="spots" hidden></div>
 <h2 id="plan-h">Plan</h2>
 <div class="plans" id="plans" role="group" aria-label="Plan"></div>
 
@@ -93,7 +94,7 @@ footer a{color:var(--accent)}
 <p class="note">Your PIN is emailed within minutes of the money arriving. During launch it can take up to a day. If you do not have it by then, write to <span id="o-support"></span> with your email and the amount you sent.</p>
 </div>
 
-<footer>Questions: <a href="mailto:prosper@omumail.co">prosper@omumail.co</a>. Payments go to Prolu, Nigeria.</footer>
+<footer><span id="disc" hidden>Join the <a id="disc-a" target="_blank" rel="noopener">Discord community</a> and get an extra week free. </span>Questions: <a href="mailto:prosper@omumail.co">prosper@omumail.co</a>. Payments go to Prolu, Nigeria.</footer>
 </div>
 <script>
 (function(){
@@ -145,6 +146,9 @@ Promise.all([
  var ps=a[0],bk=a[1];cardOn=!!ps.configured;cardUsd=ps.currency==="USD";
  if(ps.plans){Object.keys(ps.plans).forEach(function(t){naira[t]={};Object.keys(ps.plans[t]).forEach(function(tm){naira[t][tm]=ps.plans[t][tm].charge})})}
  bankOn=!!bk.configured;render()});
+fetch("/launch/info").then(function(r){return r.json()}).then(function(j){
+ if(j.cap>0){var b=$("spots");b.hidden=false;b.textContent=j.left>0?j.left+" of "+j.cap+" launch spots left. Launch members get "+Math.round(j.days/30)+" months free.":"All "+j.cap+" launch spots are taken."}
+ if(j.discord&&/^https:\/\//.test(j.discord)){$("disc-a").href=j.discord;$("disc").hidden=false}}).catch(function(){});
 render();
 })();
 </script>
