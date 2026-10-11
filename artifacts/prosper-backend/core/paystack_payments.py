@@ -10,7 +10,8 @@ reference, so a retried webhook never issues two PINs.
 
 Environment:
   PAYSTACK_SECRET_KEY   sk_live_... (sk_test_... while testing). Never committed. Without it nothing here works and the webhook refuses.
-  PAYSTACK_USD_NGN      naira per dollar the customer is charged (required; e.g. 1600). Set it a little above the market rate to cover fees and drift.
+  PAYSTACK_CURRENCY     NGN (default) or USD. Set USD only after Paystack has enabled USD on the account; then the customer is charged dollars.
+  PAYSTACK_USD_NGN      (NGN mode only) naira per dollar the customer is charged (required; e.g. 1600). Set it a little above the market rate to cover fees and drift.
   PROSPER_PUBLIC_URL    where the customer returns after paying (default https://prosper.omumail.co)
 """
 from __future__ import annotations
@@ -42,8 +43,13 @@ def _key() -> str:
     return os.getenv("PAYSTACK_SECRET_KEY", "").strip()
 
 
+def currency() -> str:
+    """USD once Paystack has enabled it on the account (the customer pays dollars, Paystack settles naira). Until then NGN."""
+    return "USD" if os.getenv("PAYSTACK_CURRENCY", "NGN").upper() == "USD" else "NGN"
+
+
 def configured() -> bool:
-    return bool(_key() and _rate())
+    return bool(_key() and (currency() == "USD" or _rate()))
 
 
 def _rate() -> float:
@@ -58,7 +64,9 @@ def price_usd_cents(tier: str, term: str) -> int:
 
 
 def price_kobo(tier: str, term: str) -> int:
-    """Dollars -> kobo at the owner's rate. Whole naira, so the customer never sees fractions of a naira."""
+    """The amount to charge in the smallest unit of currency(). USD: the cents. NGN: dollars at the owner's rate, in whole naira."""
+    if currency() == "USD":
+        return price_usd_cents(tier, term)
     return int(round(price_usd_cents(tier, term) / 100 * _rate())) * 100
 
 
@@ -116,10 +124,10 @@ def start_checkout(tier: str, email_addr: str, term: str = "month", renew_pin: s
     ref = "prosper_" + secrets.token_hex(10)
     kobo = price_kobo(tier, term)
     data = (caller or _call)("POST", "/transaction/initialize", {
-        "email": email_addr, "amount": kobo, "currency": "NGN", "reference": ref,
+        "email": email_addr, "amount": kobo, "currency": currency(), "reference": ref,
         "callback_url": os.getenv("PROSPER_PUBLIC_URL", "https://prosper.omumail.co").rstrip("/") + "/payments/paystack/return",
         "metadata": {"tier": tier, "term": term, "renew_pin": renew_pin, "email": email_addr, "usd_cents": price_usd_cents(tier, term)}})
-    return {"reference": data["reference"], "url": data["authorization_url"], "usd": f"{price_usd_cents(tier, term) / 100:.2f}", "ngn": f"{kobo / 100:.0f}"}
+    return {"reference": data["reference"], "url": data["authorization_url"], "usd": f"{price_usd_cents(tier, term) / 100:.2f}", "charge": f"{kobo / 100:.2f}" if currency() == "USD" else f"{kobo / 100:.0f}", "currency": currency(), "ngn": f"{kobo / 100:.0f}" if currency() == "NGN" else None}
 
 
 def signature_ok(raw: bytes, header: str) -> bool:
@@ -145,8 +153,8 @@ def fulfil(reference: str, caller: Callable = None, now: Callable[[], float] = t
         if tier not in PRICES_USD or term not in TERMS:
             _notify_owner("Prosper: Paystack payment with unreadable order", f"Reference {reference} succeeded but its metadata is not a known plan: {meta!r}. Resolve by hand.")
             return {"status": "unreadable"}
-        if tx.get("currency") != "NGN" or int(tx.get("amount", 0)) < price_kobo(tier, term) * 0.98:
-            _notify_owner("Prosper: Paystack payment is short", f"Reference {reference}: paid {tx.get('amount')} {tx.get('currency')}, plan {tier}/{term} needs {price_kobo(tier, term)} NGN kobo. No PIN issued.")
+        if tx.get("currency") != currency() or int(tx.get("amount", 0)) < price_kobo(tier, term) * 0.98:
+            _notify_owner("Prosper: Paystack payment is short", f"Reference {reference}: paid {tx.get('amount')} {tx.get('currency')}, plan {tier}/{term} needs {price_kobo(tier, term)} {currency()} minor units. No PIN issued.")
             return {"status": "short"}
         email_addr = str(meta.get("email") or (tx.get("customer") or {}).get("email") or "")
         renew = str(meta.get("renew_pin") or "").upper()
@@ -173,5 +181,5 @@ def fulfil(reference: str, caller: Callable = None, now: Callable[[], float] = t
         print(f"⚠️  customer email failed ({e}); PIN {pin} is saved and visible to the owner")
     _notify_owner(f"Prosper sale: {tier} {term} ${usd_cents / 100:,.2f}",
                   f"A {'renewal' if not new_customer else 'new customer'} paid by card (Paystack).\n\nCustomer: {email_addr}\nPlan: {tier} ({term})\n"
-                  f"Charged: NGN {int(tx.get('amount', 0)) / 100:,.0f} (plan price ${usd_cents / 100:,.2f})\nPIN: {pin}\nReference: {reference}")
+                  f"Charged: {currency()} {int(tx.get('amount', 0)) / 100:,.0f} (plan price ${usd_cents / 100:,.2f})\nPIN: {pin}\nReference: {reference}")
     return {"status": "paid", "pin": pin}

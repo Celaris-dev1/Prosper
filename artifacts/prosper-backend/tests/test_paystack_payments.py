@@ -73,6 +73,17 @@ def test_renewal_extends_the_same_pin():
     assert ps.fulfil("r8", caller=caller(tx(renew=first)))["status"] == "duplicate"
 
 
+def test_usd_mode_charges_dollars_and_needs_no_rate(monkeypatch):
+    monkeypatch.setenv("PAYSTACK_CURRENCY", "USD"); monkeypatch.delenv("PAYSTACK_USD_NGN")
+    seen = {}
+    def fake(method, path, body=None):
+        seen.update(body); return {"reference": body["reference"], "authorization_url": "https://checkout.paystack.com/x"}
+    out = ps.start_checkout("solo", "a@b.co", "month", caller=fake)
+    assert seen["currency"] == "USD" and seen["amount"] == 4900 and out["charge"] == "49.00"
+    assert ps.fulfil("u1", caller=caller(tx(amount=4900, currency="USD")))["status"] == "paid"
+    assert ps.fulfil("u2", caller=caller(tx(amount=4900, currency="NGN")))["status"] == "short"
+
+
 def client():
     app = FastAPI(); app.include_router(routes.router); return TestClient(app)
 

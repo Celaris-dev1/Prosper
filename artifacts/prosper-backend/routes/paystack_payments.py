@@ -28,8 +28,8 @@ class CheckoutRequest(BaseModel):
 @router.get("/info")
 def info():
     on = ps.configured()
-    return {"configured": on, "usd_ngn": ps._rate() if on else None,
-            "plans": {t: {term: {"usd": ps.price_usd_cents(t, term) / 100, "ngn": ps.price_kobo(t, term) / 100 if on else None} for term in ps.TERMS} for t in ps.PRICES_USD}}
+    return {"configured": on, "currency": ps.currency(), "usd_ngn": ps._rate() if on else None,
+            "plans": {t: {term: {"usd": ps.price_usd_cents(t, term) / 100, "charge": ps.price_kobo(t, term) / 100 if on else None} for term in ps.TERMS} for t in ps.PRICES_USD}}
 
 
 @router.post("/checkout")

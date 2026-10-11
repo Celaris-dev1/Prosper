@@ -1,8 +1,9 @@
 
 ## Card payments (Paystack)
 
-Customers see dollar prices. The Paystack account accepts only naira (a USD charge is refused with "Currency not supported by merchant"), so
-the checkout converts the dollar price at `PAYSTACK_USD_NGN` and shows both numbers. Set the rate a little above the market rate to cover
+Customers see dollar prices. Today the Paystack account accepts only naira (a USD charge is refused with "Currency not supported by merchant").
+Ask Paystack to enable USD; then set `PAYSTACK_CURRENCY=USD`, the customer pays dollars and Paystack settles naira to you, and no rate is needed.
+Until then the checkout converts the dollar price at `PAYSTACK_USD_NGN` and shows both numbers. Set the rate a little above the market rate to cover
 fees and drift, and revisit it when the naira moves.
 
 Set on the licence/payments server (never in a repo):
