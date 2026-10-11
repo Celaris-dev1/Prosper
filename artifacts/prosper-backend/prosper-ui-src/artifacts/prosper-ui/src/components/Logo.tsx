@@ -1,27 +1,30 @@
 /**
- * Prosper mark: a pixel "P" whose bowl is a play triangle (build it, then play it). Eight by eight pixels so it stays sharp at 16px.
- * The tip pixel is the one spot of green. The same artwork is public/favicon.svg and is inlined in the setup page.
+ * Prosper mark: a cube made of blocks, an orbit around it and a pointer (build it, then play it). Flat shapes on black so it stays clear at 16px.
+ * The same artwork is public/favicon.svg and assets/brand/prosper.svg, and is inlined in the setup page.
  */
-const CELLS: [number, number][] = [
-  [1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6],
-  [2, 1], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6],
-  [3, 1], [3, 2], [4, 2], [3, 3], [4, 3], [3, 4], [4, 4], [3, 5],
-];
-
 export function LogoMark({ size = 32, className }: { size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" shapeRendering="crispEdges" className={className} role="img" aria-label="Prosper">
-      <defs>
-        <linearGradient id="prosper-mark-bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#3b82f6" />
-          <stop offset="1" stopColor="#6d28d9" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="8" fill="url(#prosper-mark-bg)" />
+    <svg width={size} height={size} viewBox="243 256 780 780" className={className} role="img" aria-label="Prosper">
+      <rect x="243" y="256" width="780" height="780" rx="170" fill="#000" />
       <g fill="#fff">
-        {CELLS.map(([x, y]) => <rect key={`${x}-${y}`} x={4 + 3 * x} y={4 + 3 * y} width="3" height="3" />)}
+        <path d="M635 344 781 428 635 513 490 428Z" />
+        <path d="M484 460 618 537V670L484 584Z" />
+        <path d="M364 560 487 632V798L364 727Z" />
       </g>
-      <rect x={4 + 3 * 5} y={4 + 3 * 3} width="3" height="3" fill="#4ade80" />
+      <g fill="#a19bfd">
+        <path d="M647 537 781 463V584L647 667Z" />
+        <path d="M779 625 897 553V718L779 790Z" />
+        <path d="M632 692 745 759V802L701 875 632 910 520 847V760Z" />
+        <circle cx="428" cy="398" r="30" />
+        <circle cx="906" cy="771" r="27" />
+      </g>
+      <g fill="none" stroke="#a19bfd" strokeWidth="11">
+        <path d="M388 420C310 490 270 570 300 650 312 678 328 697 345 708" />
+        <path d="M466 378C500 360 540 350 585 347" />
+        <path d="M824 452C930 495 985 560 986 630 987 670 965 710 935 740" />
+        <path d="M866 790C840 805 810 818 780 824" />
+      </g>
+      <path d="M678 772 837 871 775 896 743 947 706 806Z" fill="#a19bfd" stroke="#000" strokeWidth="10" strokeLinejoin="round" />
     </svg>
   );
 }
