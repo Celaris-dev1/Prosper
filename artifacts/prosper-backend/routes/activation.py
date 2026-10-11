@@ -32,7 +32,7 @@ router = APIRouter()
 
 ACTIVATION_SERVER_URL = os.getenv(
     "PROSPER_ACTIVATION_SERVER_URL",
-    "https://activation.prolu.dev",
+    "https://prosper.qzz.io",
 )
 LICENSE_PATH = Path(os.getenv("PROSPER_LICENSE_PATH", Path.home() / ".prosper" / "license.json"))
 

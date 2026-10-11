@@ -6,6 +6,7 @@
     prosper status     is it running, and where
     prosper logs       the last lines of the server log
     prosper open       open the browser only
+    prosper activate --pin XXXX-XXXX-XXXX   activate this copy with the PIN from your purchase email
     prosper --gui      same as `prosper`, with a small window for progress and errors (what the Windows shortcut uses; no console appears)
 
 First run creates a private Python environment next to the code (.venv) and installs the packages into it, then starts the server on
@@ -235,6 +236,8 @@ def run_cli() -> int:
     if cmd == "logs":
         print(tail(60))
         return 0
+    if cmd == "activate":
+        return activate_cli(a[1:])
     if cmd in ("open", "start"):
         try:
             st = running() if cmd == "open" else start(print)
@@ -249,6 +252,38 @@ def run_cli() -> int:
             return 1
     print(__doc__)
     return 2
+
+
+def activate_cli(args: list) -> int:
+    """`prosper activate --pin PIN`: start Prosper if needed, then ask it to activate (it talks to the licence server)."""
+    pin = ""
+    for i, x in enumerate(args):
+        if x == "--pin" and i + 1 < len(args):
+            pin = args[i + 1]
+        elif x.startswith("--pin="):
+            pin = x.split("=", 1)[1]
+    if not pin.strip():
+        print("Usage: prosper activate --pin XXXX-XXXX-XXXX", file=sys.stderr)
+        return 2
+    try:
+        st = running() or start(print)
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{st['port']}/activation/activate",
+            data=json.dumps({"pin": pin.strip()}).encode(), headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=60) as r:
+            info = json.loads(r.read().decode() or "{}")
+        print(f"Activated. Plan: {info.get('tier', '?')}. Open Prosper with: prosper")
+        return 0
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read().decode()).get("detail", "")
+        except Exception:
+            detail = ""
+        print(f"Activation failed: {detail or e}", file=sys.stderr)
+        return 1
+    except Exception as e:
+        print(f"Activation failed: {e}", file=sys.stderr)
+        return 1
 
 
 def run_gui() -> int:

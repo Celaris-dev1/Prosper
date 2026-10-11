@@ -101,7 +101,7 @@ def _license_token() -> Optional[str]:
 
 
 def _server() -> str:
-    return os.getenv("PROSPER_ACTIVATION_SERVER_URL", "https://activation.prolu.dev").rstrip("/")
+    return os.getenv("PROSPER_ACTIVATION_SERVER_URL", "https://prosper.qzz.io").rstrip("/")
 
 
 async def donate() -> dict:

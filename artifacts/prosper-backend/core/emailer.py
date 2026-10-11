@@ -78,8 +78,7 @@ def _pin_html(pin: str, tier: str, seats: int) -> str:
   <div class="steps">
     <h3>How to activate</h3>
     <ol>
-      <li>Open your Prosper instance</li>
-      <li>Go to <strong>Settings → Activate License</strong></li>
+      <li>Open Prosper. The first-run setup asks for your PIN. Already set up? Go to <strong>Settings → More tools → Licence</strong></li>
       <li>Paste your PIN: <code>{pin}</code></li>
       <li>Click <strong>Activate</strong> — done!</li>
     </ol>
@@ -109,10 +108,10 @@ Seats : {seats}
 PIN   : {pin}
 
 How to activate:
-  1. Open your Prosper instance
-  2. Go to Settings → Activate License
-  3. Enter your PIN: {pin}
-  4. Click Activate
+  1. Open Prosper. The first-run setup asks for your PIN.
+     Already set up? Go to Settings → More tools → Licence
+  2. Enter your PIN: {pin}
+  3. Click Activate
 
 Or via CLI:
   prosper activate --pin {pin}

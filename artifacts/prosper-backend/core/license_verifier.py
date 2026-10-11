@@ -29,7 +29,7 @@ from core.install_paths import get_license_dir
 _RECHECK_INTERVAL_HOURS = float(os.getenv("PROSPER_RECHECK_HOURS", "72"))
 _GRACE_DAYS             = float(os.getenv("PROSPER_LICENSE_GRACE_DAYS", "7"))
 _ACTIVATION_SERVER_URL  = os.getenv(
-    "PROSPER_ACTIVATION_SERVER_URL", "https://activation.prolu.dev"
+    "PROSPER_ACTIVATION_SERVER_URL", "https://prosper.qzz.io"
 )
 
 # The public key that licence tokens must be signed with. A release build trusts ONLY the key shipped in core/license_public_key.pem (written by
