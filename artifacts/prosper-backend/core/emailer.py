@@ -6,7 +6,8 @@ Sends transactional emails (PIN delivery, subscription events).
 Provider priority:
   1. Resend   — RESEND_API_KEY             (recommended, 3 000 free/mo)
   2. SendGrid — SENDGRID_API_KEY           (100 free/day)
-  3. SMTP     — SMTP_HOST / SMTP_PORT /
+  3. Brevo    — BREVO_API_KEY              (300 free/day; a single verified sender address is enough, no domain)
+  4. SMTP     — SMTP_HOST / SMTP_PORT /
                 SMTP_USER / SMTP_PASSWORD  (any SMTP server)
 
 Set PROSPER_FROM_EMAIL to your verified sender address.
@@ -184,6 +185,29 @@ def _send_via_sendgrid(to: str, subject: str, html: str, text: str) -> None:
     resp.raise_for_status()
 
 
+def _send_via_brevo(to: str, subject: str, html: str, text: str) -> None:
+    import httpx
+    from email.utils import parseaddr
+    name, addr = parseaddr(FROM_EMAIL)
+    sender = {"email": addr or FROM_EMAIL}
+    if name:
+        sender["name"] = name
+    resp = httpx.post(
+        "https://api.brevo.com/v3/smtp/email",
+        headers={"api-key": os.getenv("BREVO_API_KEY", ""), "Content-Type": "application/json", "accept": "application/json"},
+        json={
+            "sender": sender,
+            "to": [{"email": to}],
+            "replyTo": {"email": SUPPORT_EMAIL},
+            "subject": subject,
+            "htmlContent": html,
+            "textContent": text,
+        },
+        timeout=15.0,
+    )
+    resp.raise_for_status()
+
+
 def _send_via_smtp(to: str, subject: str, html: str, text: str) -> None:
     host     = os.getenv("SMTP_HOST", "")
     port     = int(os.getenv("SMTP_PORT", "587"))
@@ -222,13 +246,17 @@ def send_email(to: str, subject: str, html: str, text: str) -> str:
         _send_via_sendgrid(to, subject, html, text)
         return "sendgrid"
 
+    if os.getenv("BREVO_API_KEY"):
+        _send_via_brevo(to, subject, html, text)
+        return "brevo"
+
     smtp_host = os.getenv("SMTP_HOST", "")
     if smtp_host:
         _send_via_smtp(to, subject, html, text)
         return "smtp"
 
     raise EmailNotConfiguredError(
-        "No email provider configured. Set RESEND_API_KEY, SENDGRID_API_KEY, "
+        "No email provider configured. Set RESEND_API_KEY, SENDGRID_API_KEY, BREVO_API_KEY, "
         "or SMTP_HOST / SMTP_USER / SMTP_PASSWORD."
     )
 
