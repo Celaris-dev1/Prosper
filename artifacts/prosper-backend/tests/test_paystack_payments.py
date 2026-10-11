@@ -40,8 +40,8 @@ def caller(t):
 
 
 def test_price_is_converted_to_whole_naira():
-    assert ps.price_kobo("solo", "month") == 49 * 1600 * 100
-    assert ps.price_kobo("solo", "year") == 490 * 1600 * 100
+    assert ps.price_kobo("solo", "month") == 25 * 1600 * 100
+    assert ps.price_kobo("solo", "year") == 250 * 1600 * 100
 
 
 def test_paid_charge_issues_a_pin_with_a_term(env):
@@ -79,9 +79,9 @@ def test_usd_mode_charges_dollars_and_needs_no_rate(monkeypatch):
     def fake(method, path, body=None):
         seen.update(body); return {"reference": body["reference"], "authorization_url": "https://checkout.paystack.com/x"}
     out = ps.start_checkout("solo", "a@b.co", "month", caller=fake)
-    assert seen["currency"] == "USD" and seen["amount"] == 4900 and out["charge"] == "49.00"
-    assert ps.fulfil("u1", caller=caller(tx(amount=4900, currency="USD")))["status"] == "paid"
-    assert ps.fulfil("u2", caller=caller(tx(amount=4900, currency="NGN")))["status"] == "short"
+    assert seen["currency"] == "USD" and seen["amount"] == 2500 and out["charge"] == "25.00"
+    assert ps.fulfil("u1", caller=caller(tx(amount=2500, currency="USD")))["status"] == "paid"
+    assert ps.fulfil("u2", caller=caller(tx(amount=2500, currency="NGN")))["status"] == "short"
 
 
 def client():
@@ -113,8 +113,8 @@ def test_checkout_sends_naira_and_order_metadata():
     def fake(method, path, body=None):
         seen.update(body); return {"reference": body["reference"], "authorization_url": "https://checkout.paystack.com/x"}
     out = ps.start_checkout("solo", "a@b.co", "month", caller=fake)
-    assert seen["currency"] == "NGN" and seen["amount"] == 49 * 1600 * 100 and seen["metadata"]["tier"] == "solo"
-    assert out["usd"] == "49.00" and out["ngn"] == "78400"
+    assert seen["currency"] == "NGN" and seen["amount"] == 25 * 1600 * 100 and seen["metadata"]["tier"] == "solo"
+    assert out["usd"] == "25.00" and out["ngn"] == "40000"
 
 
 def test_checkout_refuses_bad_input_and_unconfigured(monkeypatch):

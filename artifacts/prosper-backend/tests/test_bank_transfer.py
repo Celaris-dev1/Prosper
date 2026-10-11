@@ -37,17 +37,17 @@ def test_order_gets_unique_amount_above_price():
     seen = set()
     for _ in range(30):
         o = bank.create_order("solo", "a@b.co")
-        assert 4900 < o["amount_cents"] < 5000 and o["amount_cents"] not in seen
+        assert 2500 < o["amount_cents"] < 2600 and o["amount_cents"] not in seen
         seen.add(o["amount_cents"])
 
 
 def test_trusted_alert_pays_order_issues_pin_and_notifies_both(env):
-    o = bank.create_order("team", "ada@example.com", "year")
-    assert o["amount_cents"] // 100 in range(2490, 2500)                       # ten months of $249
+    o = bank.create_order("solo", "ada@example.com", "year")
+    assert o["amount_cents"] // 100 in range(250, 251)                          # ten months of $25
     r = bank.process_alert(bank.parse_alert(alert(fmt(o))))
     assert r["status"] == "paid"
     rec = pins.lookup_pin(r["pin"])
-    assert rec["tier"] == "team" and rec["seats"] == 5 and rec["customer_email"] == "ada@example.com"
+    assert rec["tier"] == "solo" and rec["seats"] == 1 and rec["customer_email"] == "ada@example.com"
     assert rec["paid_until"] > time.time() + 360 * 86400
     assert bank.get_order(o["id"])["status"] == "paid"
     assert any(to == "ada@example.com" for to, _, _ in env) and any(to == "owner@example.com" and "sale" in s for to, s, _ in env)

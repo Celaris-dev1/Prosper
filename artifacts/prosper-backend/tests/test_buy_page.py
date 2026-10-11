@@ -17,5 +17,4 @@ def test_page_is_served_and_carries_no_bank_details():
 
 def test_seat_labels_match_the_tiers():
     html = buy_page._PAGE.read_text()
-    for tier, seats in (("solo", 1), ("team", 5), ("studio", 20), ("agency", 100)):
-        assert f'["{tier}"' in html and f'{seats} seat' in html and pins.TIER_SEATS[tier] == seats
+    assert '["solo","Prosper","1 seat",25]' in html and pins.TIER_SEATS["solo"] == 1

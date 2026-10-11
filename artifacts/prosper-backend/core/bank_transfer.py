@@ -41,7 +41,7 @@ from typing import Callable, Optional
 from core import pin_generator as pins
 from core.install_paths import get_license_dir
 
-PRICES_USD = {"solo": 49, "team": 249, "studio": 749, "agency": 1999}          # one month; keep in step with routes/payments.TIERS
+PRICES_USD = {"solo": 25}                                                       # one month, one plan: $25. The older Stripe tiers (routes/payments.TIERS) are not sold here
 TERMS = {"month": (30, 1), "year": (365, 10)}                                   # days, months paid (the year is ten months: two free)
 GRACE_DAYS = 3                                                                  # a renewal that lands a little late does not lock the customer out
 _lock = threading.RLock()
