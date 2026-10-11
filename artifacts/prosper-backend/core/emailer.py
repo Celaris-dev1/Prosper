@@ -204,7 +204,8 @@ def _send_via_smtp(to: str, subject: str, html: str, text: str) -> None:
         server.starttls(context=context)
         if user:
             server.login(user, password)
-        server.sendmail(FROM_EMAIL, [to], msg.as_string())
+        from email.utils import parseaddr
+        server.sendmail(parseaddr(FROM_EMAIL)[1] or FROM_EMAIL, [to], msg.as_string())   # the envelope sender is the bare address even when FROM is "Name <address>"
 
 
 def send_email(to: str, subject: str, html: str, text: str) -> str:
