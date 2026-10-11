@@ -1,40 +1,46 @@
-# Prosper software licence (DRAFT, not legal advice)
+# Prosper software licence (DRAFT v0.2, not legal advice)
 
-This is a starting text for the licence a customer accepts before installing Prosper. It covers the software and its template library. Terms for the games Prosper makes are in `TERMS-draft.md`. Have a lawyer in your country review both before you sell. Items marked **[CHECK]** depend on where you and your customers are.
+> Draft for a lawyer to review. Replace [bracketed] items. Items marked **[CHECK]** depend on where you and your customers are. Terms for the games Prosper makes are in `TERMS-draft.md`; free plans and refunds are in `FREE-PLANS-AND-REFUNDS-draft.md`; data handling is in `PRIVACY-draft.md`.
+
+By installing or running Prosper you agree to this licence. If you do not agree, do not install it. [Company] ("we") is the licensor.
 
 ## 1. The licence
-
-You get a personal, non-exclusive, non-transferable licence to install and run Prosper on the number of machines (seats) your PIN allows, and to use it to make games. The licence lasts for the paid term of your plan. Prosper stays the property of its owner. You do not get the source code.
+You get a personal, non-exclusive, non-transferable, revocable licence to install and run Prosper on the number of machines (seats) your PIN allows, and to use it to make games. The licence lasts for the term of your plan (see section 9 for free plans). Prosper stays our property. You do not get the source code. We keep every right not given here.
 
 ## 2. What you may not do
-
-- Copy Prosper, or give, sell, rent, lend or publish it, or any part of it, to anyone else. A friend or a team mate needs their own seat.
-- Share your PIN or your licence files, or use one seat on more machines than the plan allows.
-- Decompile, disassemble, reverse engineer, or try to get the source code, the encryption keys, or the template library out of Prosper, except where the law lets you do this and you cannot be stopped by contract. **[CHECK]**
+- Copy Prosper, or give, sell, rent, lend, sublicense or publish it, or any part of it, to anyone else. A friend or team mate needs their own seat.
+- Share your PIN or licence files, or use a seat on more machines than the plan allows.
+- Decompile, disassemble, reverse engineer, or try to get the source code, encryption keys, or template library out of Prosper, except where the law lets you and cannot be waived by contract. **[CHECK]**
 - Remove or change the licence check, the per-copy watermark, or any notice in the software.
-- Use Prosper, its templates, or its output to build or train a product that competes with Prosper, or to make a copy of its template library.
-- Use what Prosper learns from you to attack the licence service.
+- Use Prosper, its templates, or its output to build or train a product that competes with Prosper, or to copy its template library.
+- Attack, probe or overload the licence or download service.
 
 ## 3. Templates
-
-The template library is part of the software, not part of your game. You may ship the games you make from it (see `TERMS-draft.md`). You may not extract the templates themselves, or ship them as a library, a pack, or a starter kit of your own.
+The template library is part of the software, not part of your game. You may ship the games you make from it (see `TERMS-draft.md`). You may not extract the templates, or ship them as a library, pack or starter kit.
 
 ## 4. Your copy is marked
-
-Each download carries a mark that ties it to your licence. If a copy turns up somewhere it should not be, the mark tells us whose licence it came from, and we may end that licence. The mark holds no personal data beyond a licence reference. **[CHECK: privacy law]**
+Each download carries a mark that ties it to your licence. If a copy turns up where it should not be, the mark tells us which licence it came from, and we may end that licence. The mark holds a licence reference, not your name. **[CHECK: privacy law]**
 
 ## 5. Checks and updates
+Prosper checks your licence with our server when you activate and about every 72 hours after that. If the server cannot be reached it keeps working for 7 days, then stops opening its templates until it can check. If a licence is cancelled, unpaid, expired, revoked or abused, the check fails and Prosper stops opening its templates. Your games are not deleted. We may release updates; you may keep using an older version, but we do not promise support for it. **[CHECK: whether a hard stop after a failed check is acceptable to your customers' consumer law]**
 
-Prosper checks your licence with our server when you activate it and now and then after that (about every three days). If we cannot be reached it keeps working for a grace period of seven days. If a licence is cancelled, not paid, or abused, the check fails and Prosper stops opening its templates. Cancelling does not delete your games.
+## 6. AI models and your keys
+Prosper sends your prompts and game code to the AI model providers you configure, using your own keys, under their terms. We do not control those providers, are not responsible for their output or availability, and do not promise AI output is correct, original or free of third-party rights. You are responsible for your keys, your provider bills, and for checking provider terms allow what you do with their output.
 
-## 6. Ending
+## 7. Beta
+While Prosper is labelled beta it may have bugs, change without notice, and lose data. Back up your projects.
 
-You can stop at any time. We can end the licence at once if you break section 2, and after that you must delete every copy. Sections 2, 3 and 7 survive the end.
+## 8. Ending
+You can stop at any time. We can end the licence at once if you break section 2, or give notice if we stop selling Prosper [state notice period]. After that you must delete every copy. Sections 2, 3, 6, 10 and 11 survive.
 
-## 7. No warranty, limited liability
+## 9. Free and promotional licences
+Free-for-life and free-term PINs are licences under this same document. They are personal, one seat, not for resale, and may be revoked for abuse. A free term ends on its stated date (plus the check grace); paid use then needs a paid plan. **[CHECK: "for life" means the life of the product, not of the person: define it, e.g. "for as long as Prosper is offered and the licence is not revoked".]**
 
-Prosper is provided as it is. We do not promise it is free of faults or that its output will suit your purpose. Our total liability to you is limited to what you paid for the current term, as far as the law allows. **[CHECK]**
+## 10. No warranty, limited liability
+Prosper is provided as is. We do not promise it is free of faults or that its output suits your purpose. As far as the law allows, we are not liable for indirect or consequential loss, lost profit or lost data, and our total liability is limited to what you paid for the current term (or [amount] on a free licence). Nothing here limits liability that cannot be limited by law (for example death or injury caused by negligence, or fraud). **[CHECK]**
 
-## 8. Law
+## 11. Law
+The law of [Country] applies and its courts decide disputes, except where your local consumer law says otherwise. **[CHECK]**
 
-The law of the owner's country applies, and its courts decide disputes, except where your local consumer law says otherwise. **[CHECK]**
+## 12. Contact and changes
+Contact: [support email]. We may change this licence for future versions and will show the new text before you install or renew.
