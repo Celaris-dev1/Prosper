@@ -6,8 +6,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, Loader2, ChevronRight, Zap, Brain, Key, SkipForward } from "lucide-react";
 import { toast } from "sonner";
+import { prosperFetch } from "@/lib/prosper";
 
 const LLM_OPTIONS = [
+  { id:"custom",     label:"Your own provider", desc:"Any OpenAI- or Anthropic-compatible service: your URL, key and model", free:false },
   { id:"puter",      label:"Puter (Free)",     desc:"Zero cost · No key · Powered by puter.js",     free:true  },
   { id:"google",     label:"Google Gemini",    desc:"Free tier · 1,500 req/day · Multimodal",        free:true  },
   { id:"groq",       label:"Groq",             desc:"Free tier · 14,400 req/day · Very fast",        free:true  },
@@ -36,14 +38,19 @@ export function SetupWizardPage({ onComplete }: { onComplete: () => void }) {
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState("");
   const [validating, setValidating] = useState(false);
-  const [selectedLLM, setSelectedLLM] = useState("puter");
+  const [selectedLLM, setSelectedLLM] = useState("custom");
+  const [custName, setCustName] = useState("");
+  const [custUrl, setCustUrl] = useState("");
+  const [custModel, setCustModel] = useState("");
+  const [custProtocol, setCustProtocol] = useState("openai");
+  const [custError, setCustError] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
 
   const validatePin = async () => {
     const cleaned = pin.trim().toUpperCase();
-    if (!cleaned.match(/^PROLU-[A-F0-9]{4}-[A-F0-9]{4}$/)) {
-      setPinError("Format must be PROLU-XXXX-XXXX"); return;
+    if (!cleaned.match(/^[A-Z0-9]+(-[A-Z0-9]+)*$/) || cleaned.length < 6) {
+      setPinError("Enter the PIN or code exactly as you received it (letters, numbers and dashes)"); return;
     }
     setValidating(true); setPinError("");
     try {
@@ -61,6 +68,19 @@ export function SetupWizardPage({ onComplete }: { onComplete: () => void }) {
 
   const saveLLM = async () => {
     setSaving(true);
+    if (selectedLLM === "custom") {
+      setCustError("");
+      if (!custName.trim() || !custUrl.trim() || !apiKey.trim() || !custModel.trim()) {
+        setCustError("Fill in the name, base URL, API key and model."); setSaving(false); return;
+      }
+      try {
+        // The server makes a real test call first and saves the provider only if it answers.
+        await prosperFetch("/api/providers/custom", { method: "POST", body: JSON.stringify({
+          name: custName.trim(), base_url: custUrl.trim(), api_key: apiKey.trim(), model: custModel.trim(), protocol: custProtocol }) });
+        toast.success("Provider added");
+      } catch (e: any) { setCustError(String(e?.message || "Could not reach that provider.")); setSaving(false); return; }
+      setStep(2); setSaving(false); return;
+    }
     try {
       const base = (window as any).PROSPER_API_BASE || "";
       const body: Record<string,string> = { llm_provider: selectedLLM };
@@ -106,8 +126,8 @@ export function SetupWizardPage({ onComplete }: { onComplete: () => void }) {
               </div>
             </div>
             <div className="flex flex-col gap-2">
-              <Label>Prolu PIN</Label>
-              <Input placeholder="PROLU-XXXX-XXXX" value={pin}
+              <Label>Prosper PIN or launch code</Label>
+              <Input placeholder="XXXX-XXXX-XXXX" value={pin}
                 onChange={e=>{setPin(e.target.value.toUpperCase());setPinError("");}}
                 onKeyDown={e=>e.key==="Enter"&&validatePin()}
                 className={`font-mono tracking-widest ${pinError?"border-destructive":""}`} />
@@ -137,7 +157,7 @@ export function SetupWizardPage({ onComplete }: { onComplete: () => void }) {
             </div>
             <div className="flex flex-col gap-2">
               {LLM_OPTIONS.map(opt=>(
-                <div key={opt.id} onClick={()=>{setSelectedLLM(opt.id);setApiKey("");}}
+                <div key={opt.id} onClick={()=>{setSelectedLLM(opt.id);setApiKey("");setCustError("");}}
                   className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-all ${
                     selectedLLM===opt.id?"border-primary bg-primary/5":"border-border hover:border-muted-foreground/40"}`}>
                   <div className={`h-4 w-4 rounded-full border-2 flex-shrink-0 ${
@@ -152,6 +172,27 @@ export function SetupWizardPage({ onComplete }: { onComplete: () => void }) {
                 </div>
               ))}
             </div>
+            {selectedLLM==="custom" && (
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-1"><Label>Name</Label>
+                  <Input placeholder="my-provider" value={custName} onChange={e=>setCustName(e.target.value)} /></div>
+                <div className="flex flex-col gap-1"><Label>Base URL</Label>
+                  <Input placeholder="https://api.example.com/v1" value={custUrl} onChange={e=>setCustUrl(e.target.value)} /></div>
+                <div className="flex flex-col gap-1"><Label>API key</Label>
+                  <Input type="password" placeholder="Paste your API key" value={apiKey} onChange={e=>setApiKey(e.target.value)} /></div>
+                <div className="flex flex-col gap-1"><Label>Model</Label>
+                  <Input placeholder="model-name" value={custModel} onChange={e=>setCustModel(e.target.value)} /></div>
+                <div className="flex flex-col gap-1"><Label>Protocol</Label>
+                  <div className="flex gap-2">
+                    {["openai","anthropic"].map(pr=>(
+                      <button key={pr} type="button" onClick={()=>setCustProtocol(pr)}
+                        className={`px-3 py-1.5 rounded-md border text-sm ${custProtocol===pr?"border-primary bg-primary/5":"border-border"}`}>
+                        {pr==="openai"?"OpenAI-compatible":"Anthropic-compatible"}</button>
+                    ))}
+                  </div></div>
+                {custError && <div className="text-xs text-destructive">{custError}</div>}
+              </div>
+            )}
             {selectedLLM!=="puter" && KEY_LABELS[selectedLLM] && (
               <div className="flex flex-col gap-2">
                 <Label>{KEY_LABELS[selectedLLM]}</Label>
