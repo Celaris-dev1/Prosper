@@ -12,6 +12,10 @@ on:
         description: "Version number, for example 0.1.0"
         required: true
         default: "0.1.0"
+      systems:
+        description: 'Machines to build on, as JSON. Windows is 2x and Mac 10x the minutes: ["windows-latest"], ["macos-14"] (Apple silicon), ["macos-15-intel"], ["ubuntu-latest"]'
+        required: true
+        default: '["windows-latest"]'
 
 defaults:
   run:
@@ -22,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-14, macos-15-intel]   # macos-14 is Apple silicon, macos-15-intel is Intel
+        os: ${{ fromJSON(inputs.systems) }}   # macos-14 is Apple silicon, macos-15-intel is Intel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
