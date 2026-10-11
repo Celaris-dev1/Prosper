@@ -2,6 +2,15 @@
 # First run on a new server: make IPv4 sites reachable if needed, make a read-only deploy key, clone the repo, run setup.sh.
 # Usage (as root):  ROLE=licence bash bootstrap.sh      (ROLE is licence, builder or both)
 set -e
+# Survive a dropped terminal: re-run ourselves detached, log to a file, and just follow the log.
+# Reconnect any time and run:  tail -f /root/prosper-setup.log
+LOG=/root/prosper-setup.log
+if [ -z "${PROSPER_DETACHED:-}" ] && [ -f "$0" ]; then
+  export PROSPER_DETACHED=1
+  setsid nohup bash "$0" "$@" >>"$LOG" 2>&1 </dev/null &
+  echo "Running in the background. If this terminal drops, reconnect and run:  tail -f $LOG"
+  exec tail -n +1 -f "$LOG"
+fi
 BRANCH="${BRANCH:-claude/prosper-repo-review-hpn2d2}"
 # A server with only IPv6 cannot reach GitHub (IPv4 only). Public NAT64/DNS64 resolvers fix that.
 if ! curl -4 -s -m 8 -o /dev/null https://github.com; then
@@ -20,7 +29,10 @@ echo "  https://github.com/Celaris-dev1/Prosper/settings/keys   (Add deploy key)
 echo
 cat /root/.ssh/prosper_deploy.pub
 echo
-read -rp "Press Enter after you have added it... " _ </dev/tty
+GITSSH="ssh -i /root/.ssh/prosper_deploy -o StrictHostKeyChecking=accept-new"
+echo "Waiting for the key to be added (checking every 10 s)..."
+until GIT_SSH_COMMAND="$GITSSH" git ls-remote git@github.com:Celaris-dev1/Prosper.git HEAD >/dev/null 2>&1; do sleep 10; done
+echo "Deploy key works."
 mkdir -p /opt/prosper
 if [ -d /opt/prosper/repo/.git ]; then
   GIT_SSH_COMMAND="ssh -i /root/.ssh/prosper_deploy -o StrictHostKeyChecking=accept-new" git -C /opt/prosper/repo pull --ff-only
