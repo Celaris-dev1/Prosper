@@ -28,6 +28,7 @@ Upgrade T2-G: Automatic sectioning for large crystals.
   the caller opts in via send_crystal_smart().
 """
 import os
+from core.paths import DATA_ROOT
 import io
 import gzip
 import json
@@ -47,7 +48,7 @@ TELEGRAM_BASE       = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
 
 DEEP_MIRROR_ENABLED = os.getenv("PROSPER_DEEP_MIRROR", "1") == "1"
 DEEP_MIRROR_DIR     = os.path.join(
-    os.getenv("PROSPER_MEMORY_DIR", "/data/memory"),
+    os.getenv("PROSPER_MEMORY_DIR", f"{DATA_ROOT}/memory"),
     "crystals_backup",
 )
 

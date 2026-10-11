@@ -21,6 +21,7 @@ GET /chat/tools — List all available MCP tools (NEW)
 """
 import json
 import os
+from core.paths import DATA_ROOT
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -38,7 +39,7 @@ router = APIRouter()
 
 # ── In-memory command chat history ────────────────────────────────────────────
 _COMMAND_CHAT_HISTORY: List[Dict[str, Any]] = []
-_HISTORY_FILE = os.getenv("PROSPER_CHAT_HISTORY", "/data/chat_command_history.json")
+_HISTORY_FILE = os.getenv("PROSPER_CHAT_HISTORY", f"{DATA_ROOT}/chat_command_history.json")
 _MAX_HISTORY = int(os.getenv("PROSPER_CHAT_MAX_HISTORY", "1000"))
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import os
+from core.paths import DATA_ROOT
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -17,7 +18,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Optional
 
-_DB_PATH = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data")) / "memory_meta.db"
+_DB_PATH = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT)) / "memory_meta.db"
 _LOCK    = Lock()
 _MAX_CRYSTALS = int(os.getenv("PROSPER_MEMORY_MAX_CRYSTALS", "10000"))
 

@@ -4,6 +4,7 @@ Complete list of all environment variables, their purposes, and setup guidance.
 """
 
 from enum import Enum
+from core.paths import DATA_ROOT
 from typing import Optional, Dict, List, Any
 from dataclasses import dataclass
 
@@ -320,7 +321,7 @@ PROSPER_VARIABLES = [
         description="Memory directory for vector/graph stores",
         type="string",
         required=False,
-        default="/data/memory",
+        default=f"{DATA_ROOT}/memory",
         help_text="Where learned knowledge is stored",
     ),
     EnvironmentVar(

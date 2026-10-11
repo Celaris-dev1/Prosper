@@ -7,6 +7,7 @@ Receives GitHub/GitLab push events and triggers a Prosper game build.
 """
 from __future__ import annotations
 import hashlib, hmac, json, os, time, uuid
+from core.paths import DATA_ROOT
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -16,7 +17,7 @@ from pydantic import BaseModel
 router = APIRouter()
 
 WEBHOOK_SECRET = os.getenv("PROSPER_WEBHOOK_SECRET", "")
-WEBHOOK_LOG = Path(os.getenv("PROSPER_DATA_DIR", "/data")) / "webhook_events.jsonl"
+WEBHOOK_LOG = Path(os.getenv("PROSPER_DATA_DIR", DATA_ROOT)) / "webhook_events.jsonl"
 WEBHOOK_LOG.parent.mkdir(parents=True, exist_ok=True)
 
 def _log(event: dict):

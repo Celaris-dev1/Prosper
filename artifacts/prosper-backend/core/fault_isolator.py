@@ -9,12 +9,13 @@ partial output.
 from __future__ import annotations
 import json
 import os
+from core.paths import DATA_ROOT
 import shutil
 import time
 from pathlib import Path
 from typing import Optional
 
-_STAGING_ROOT = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data")) / "staging"
+_STAGING_ROOT = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT)) / "staging"
 
 
 class WorkerStage:

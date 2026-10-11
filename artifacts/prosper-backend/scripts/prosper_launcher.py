@@ -302,7 +302,7 @@ def run_gui() -> int:
 def server_env(port: int) -> dict:
     """Environment the server runs with. The backend defaults its data folder to /data, which an ordinary user cannot create, so
     point it at a folder in the user's home unless they chose one."""
-    env = {**os.environ, "PORT": str(port), "PYTHONUNBUFFERED": "1"}
+    env = {**os.environ, "PORT": str(port), "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}   # UTF-8 so log lines with symbols do not crash on Windows
     data = Path(env.get("PROSPER_WORKSPACE_DIR") or (Path.home() / ".prosper" / "data"))
     data.mkdir(parents=True, exist_ok=True)
     env["PROSPER_WORKSPACE_DIR"] = str(data)

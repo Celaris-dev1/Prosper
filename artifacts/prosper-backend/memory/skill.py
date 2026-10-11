@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from core.paths import DATA_ROOT
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -21,7 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from memory.scorer import rank_entries
 
-SKILLS_DB_PATH = Path(os.getenv("PROSPER_SKILLS_DB", "/data/prosper_skills.jsonl"))
+SKILLS_DB_PATH = Path(os.getenv("PROSPER_SKILLS_DB", f"{DATA_ROOT}/prosper_skills.jsonl"))
 
 
 # ── Skill model ────────────────────────────────────────────────────

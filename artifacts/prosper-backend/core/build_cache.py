@@ -5,10 +5,11 @@ unchanged files. Also writes per-build JSON manifests for audit trail.
 """
 from __future__ import annotations
 import hashlib,json,os,time
+from core.paths import DATA_ROOT
 from pathlib import Path
 from typing import Any,Dict,List,Optional,Set
 
-CACHE_DB=Path(os.getenv("PROSPER_BUILD_CACHE","/data/prosper_build_cache.json"))
+CACHE_DB=Path(os.getenv("PROSPER_BUILD_CACHE",f"{DATA_ROOT}/prosper_build_cache.json"))
 CACHE_DB.parent.mkdir(parents=True,exist_ok=True)
 
 def _load()->dict:

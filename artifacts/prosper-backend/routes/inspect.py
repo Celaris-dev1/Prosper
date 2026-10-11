@@ -11,6 +11,7 @@ Tier 1 debugging surfaces:
 """
 from __future__ import annotations
 import os
+from core.paths import DATA_ROOT
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -19,7 +20,7 @@ from pydantic import BaseModel
 
 router = APIRouter()
 
-JOBS_DIR = Path(os.getenv("PROSPER_JOBS_DIR", "/data/prosper_jobs"))
+JOBS_DIR = Path(os.getenv("PROSPER_JOBS_DIR", f"{DATA_ROOT}/prosper_jobs"))
 
 
 # ── Request models ────────────────────────────────────────────────────────────

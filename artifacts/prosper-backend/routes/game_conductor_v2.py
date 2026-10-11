@@ -20,6 +20,7 @@ import asyncio
 import io
 import json
 import os
+from core.paths import DATA_ROOT
 import time
 import uuid
 import zipfile
@@ -49,7 +50,7 @@ router = APIRouter(prefix="/game/conductor/v2", tags=["Game Conductor v2"])
 
 _conductor_jobs: Dict[str, Dict[str, Any]] = {}
 
-_DB_PATH = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data")) / "conductor_v2_jobs.db"
+_DB_PATH = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT)) / "conductor_v2_jobs.db"
 _db_lock = asyncio.Lock()
 
 
@@ -313,7 +314,7 @@ async def _run_conductor_v2(job: Dict[str, Any], systems: list[GameSystemUnit]):
         pass  # research is best-effort
 
     # ── Set up conductor components ──────────────────────────────────────────
-    workspace_root = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data"))
+    workspace_root = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT))
     store = Store(workspace_root / "conductor_state.db")
     registry = ContractRegistry(workspace_root / "projects" / job["id"] / "contracts")
     client = OrchestratorClient()
@@ -386,7 +387,7 @@ async def _run_conductor_v2(job: Dict[str, Any], systems: list[GameSystemUnit]):
             from core.mcp_registry import get_registry as _get_reg2
             if _get_reg2().is_connected("filesystem"):
                 slug = job["title"].lower().replace(" ", "-")
-                out_dir = f"/data/builds/{slug}-{job['id']}"
+                out_dir = f"{DATA_ROOT}/builds/{slug}-{job['id']}"
                 emit(f"📁 Writing {len(file_tree)} files to filesystem via MCP…")
                 for fpath, content in file_tree.items():
                     await _mcp_write(f"{out_dir}/{fpath}", content)

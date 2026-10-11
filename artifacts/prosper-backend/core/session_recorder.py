@@ -6,11 +6,12 @@ for difficulty calibration. Correlates crash timestamps to game frames.
 """
 from __future__ import annotations
 import json,os,time,uuid
+from core.paths import DATA_ROOT
 from dataclasses import dataclass,field
 from pathlib import Path
 from typing import Any,Dict,List,Optional
 
-SESSION_DIR=Path(os.getenv("PROSPER_SESSION_DIR","/data/prosper_sessions"))
+SESSION_DIR=Path(os.getenv("PROSPER_SESSION_DIR",f"{DATA_ROOT}/prosper_sessions"))
 SESSION_DIR.mkdir(parents=True,exist_ok=True)
 
 @dataclass

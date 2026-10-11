@@ -5,10 +5,11 @@ passed in patch N but fail in patch N+k. Flags flaky tests (pass rate 20–90%).
 """
 from __future__ import annotations
 import json,os,time
+from core.paths import DATA_ROOT
 from pathlib import Path
 from typing import Any,Dict,List,Optional
 
-DB=Path(os.getenv("PROSPER_REGRESSION_DB","/data/prosper_regression.jsonl"))
+DB=Path(os.getenv("PROSPER_REGRESSION_DB",f"{DATA_ROOT}/prosper_regression.jsonl"))
 DB.parent.mkdir(parents=True,exist_ok=True)
 
 def _append(r:dict):

@@ -8,12 +8,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from core.paths import DATA_ROOT
 import shutil
 import time
 from pathlib import Path
 from typing import Optional
 
-_SNAPSHOT_DIR = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data")) / "rollback_snapshots"
+_SNAPSHOT_DIR = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT)) / "rollback_snapshots"
 _WORKSPACE    = Path(os.getenv("PROSPER_PROJECT_DIR", "/workspace"))
 
 

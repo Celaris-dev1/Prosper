@@ -8,7 +8,10 @@ Uses bubblewrap if available on Linux; falls back to subprocess with ulimits.
 from __future__ import annotations
 import asyncio
 import os
-import resource
+try:
+    import resource
+except ImportError:                       # Windows: no resource limits
+    resource = None
 import shutil
 import subprocess
 import sys

@@ -20,6 +20,7 @@ Upgrade T1-D: Semantic entity seeding via embedding cosine similarity.
 """
 
 import os
+from core.paths import DATA_ROOT
 import json
 import asyncio
 import math
@@ -29,7 +30,7 @@ import networkx as nx
 
 from core.embeddings import aembed_batch
 
-MEMORY_DIR            = os.getenv("PROSPER_MEMORY_DIR", "/data/memory")
+MEMORY_DIR            = os.getenv("PROSPER_MEMORY_DIR", f"{DATA_ROOT}/memory")
 GRAPH_PATH            = os.path.join(MEMORY_DIR, "prosper_graph.json")
 ENTITY_EMB_PATH       = os.path.join(MEMORY_DIR, "prosper_entity_embeddings.json")
 

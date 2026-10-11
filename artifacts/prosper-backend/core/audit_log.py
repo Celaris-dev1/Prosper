@@ -8,6 +8,7 @@ File mode 0600. Also publishes ADMIN/EXECUTE events to the event bus.
 from __future__ import annotations
 import json
 import os
+from core.paths import DATA_ROOT
 import time
 from pathlib import Path
 from threading import Lock
@@ -15,7 +16,7 @@ from typing import Optional
 
 _LOG_PATH = Path(
     os.getenv("PROSPER_AUDIT_LOG_PATH") or
-    os.path.join(os.getenv("PROSPER_WORKSPACE_DIR", "/data"), "audit.jsonl")
+    os.path.join(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT), "audit.jsonl")
 )
 _MAX_ENTRIES = int(os.getenv("PROSPER_AUDIT_MAX_ENTRIES", "50000"))
 _LOCK = Lock()

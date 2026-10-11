@@ -3,12 +3,16 @@
 """
 import asyncio
 import os
-import pty
+from core.paths import DATA_ROOT
+try:
+    import pty
+    import termios
+    import fcntl
+except ImportError:                       # Windows has no pseudo-terminals: the route stays registered but refuses
+    pty = termios = fcntl = None
 import shlex
 import signal
 import struct
-import termios
-import fcntl
 import json
 from pathlib import Path
 
@@ -16,7 +20,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 router = APIRouter()
 
-TERMINAL_LOG = os.getenv("PROSPER_TERMINAL_LOG", "/data/terminal.log")
+TERMINAL_LOG = os.getenv("PROSPER_TERMINAL_LOG", f"{DATA_ROOT}/terminal.log")
 Path(TERMINAL_LOG).parent.mkdir(parents=True, exist_ok=True)
 
 # ── Audit ──────────────────────────────────────────────
@@ -56,6 +60,10 @@ async def terminal_ws(ws: WebSocket):
         await ws.close(code=4001)
         return
 
+    if pty is None:
+        await ws.send_text("The terminal is not available on this system.\r\n")
+        await ws.close(code=1011)
+        return
     # Spawn a restricted shell
     pid, fd = pty.fork()
     if pid == 0:  # child

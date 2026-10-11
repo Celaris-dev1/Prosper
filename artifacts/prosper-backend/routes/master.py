@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from core.paths import DATA_ROOT
 import re
 import sqlite3
 import threading
@@ -38,7 +39,7 @@ import httpx
 router = APIRouter()
 
 # ── Storage ───────────────────────────────────────────────────
-DATA_DIR = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data"))
+DATA_DIR = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH  = DATA_DIR / "master.db"
 

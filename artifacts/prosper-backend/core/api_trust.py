@@ -7,13 +7,14 @@ APIs below PROSPER_API_TRUST_MIN are rate-limited further and flagged in logs.
 from __future__ import annotations
 import json
 import os
+from core.paths import DATA_ROOT
 import sqlite3
 import time
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
 
-_DB_PATH = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data")) / "api_trust.db"
+_DB_PATH = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT)) / "api_trust.db"
 _LOCK    = Lock()
 _MIN_TRUST = int(os.getenv("PROSPER_API_TRUST_MIN", "40"))
 

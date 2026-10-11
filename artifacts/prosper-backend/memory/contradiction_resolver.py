@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import os
+from core.paths import DATA_ROOT
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -19,7 +20,7 @@ from typing import Optional
 
 from core.llm import llm_call
 
-_DB_PATH   = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data")) / "memory_meta.db"
+_DB_PATH   = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT)) / "memory_meta.db"
 _LOCK      = Lock()
 _SIM_THRESHOLD = float(os.getenv("PROSPER_CONTRADICTION_SIM", "0.82"))
 

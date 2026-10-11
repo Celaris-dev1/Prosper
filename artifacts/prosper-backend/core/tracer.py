@@ -8,6 +8,7 @@ No external dependencies.
 from __future__ import annotations
 import json
 import os
+from core.paths import DATA_ROOT
 import time
 import uuid
 from contextlib import contextmanager
@@ -15,7 +16,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Optional
 
-_DATA_DIR   = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data"))
+_DATA_DIR   = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT))
 _TRACE_FILE = _DATA_DIR / "traces.jsonl"
 _MAX_SPANS  = int(os.getenv("PROSPER_TRACE_MAX_SPANS", "50000"))
 _RETENTION_H = float(os.getenv("PROSPER_TRACE_RETENTION_HOURS", "24"))

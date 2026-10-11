@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from core.paths import DATA_ROOT
 import time
 from pathlib import Path
 from threading import Lock
@@ -21,7 +22,7 @@ _TTL_BY_MODE = {
     "default":  int(os.getenv("PROSPER_CACHE_TTL_DEFAULT",  "300")),
 }
 
-_DISK_CACHE_DIR = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data")) / "llm_cache"
+_DISK_CACHE_DIR = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT)) / "llm_cache"
 
 _store: dict[str, tuple[float, str]] = {}   # key → (expires_at, response)
 _hits = 0

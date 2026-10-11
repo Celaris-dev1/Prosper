@@ -12,6 +12,7 @@ GET /inspect/throttle    - outbound throttle state (V28)
 """
 from __future__ import annotations
 import time
+from core.paths import DATA_ROOT
 from typing import Optional
 
 from fastapi import APIRouter, Request
@@ -71,7 +72,7 @@ async def inspect_learner():
     try:
         import sqlite3, os
         from pathlib import Path
-        db_path = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data")) / "memory_meta.db"
+        db_path = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT)) / "memory_meta.db"
         conn = sqlite3.connect(str(db_path), timeout=5)
         conn.row_factory = sqlite3.Row
         rows = conn.execute(

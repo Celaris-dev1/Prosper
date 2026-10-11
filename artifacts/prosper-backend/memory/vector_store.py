@@ -22,6 +22,7 @@ V3 features retained:
 """
 
 import os
+from core.paths import DATA_ROOT
 import json
 import hashlib
 import asyncio
@@ -40,7 +41,7 @@ from core.embeddings import EMBED_DIM, aembed_batch, embedding_backend as _embed
 from core.chunker import chunk_text, tokenize
 from memory.hybrid import BM25Index
 
-MEMORY_DIR    = os.getenv("PROSPER_MEMORY_DIR", "/data/memory")
+MEMORY_DIR    = os.getenv("PROSPER_MEMORY_DIR", f"{DATA_ROOT}/memory")
 INDEX_PATH    = os.path.join(MEMORY_DIR, "prosper_index.faiss")
 METADATA_PATH = os.path.join(MEMORY_DIR, "prosper_metadata.json")
 

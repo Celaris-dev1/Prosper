@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+from core.paths import DATA_ROOT
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -23,7 +24,7 @@ except Exception:
     def validate_spec(spec): pass  # graceful no-op if version mismatch
 
 
-DATA_DIR = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data/conductor"))
+DATA_DIR = Path(os.getenv("PROSPER_WORKSPACE_DIR", f"{DATA_ROOT}/conductor"))
 VAULT_FILE = DATA_DIR / "api_vault.json"          # encrypted key storage
 REGISTRY_DIR = DATA_DIR / "api_registry"          # parsed OpenAPI specs
 

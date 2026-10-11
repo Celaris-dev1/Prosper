@@ -52,7 +52,7 @@ def main() -> int:
     shutil.copytree(src_root, root, copy_function=_link)
 
     manifest = json.loads((root / "BUILD.json").read_text()) if (root / "BUILD.json").is_file() else {}
-    allowed = set(manifest.get("uncompiled_modules", []))
+    allowed = {m.replace("\\", "/") for m in manifest.get("uncompiled_modules", [])}
     left = [str(p.relative_to(root)).replace("\\", "/") for p in root.rglob("*.py")
             if p.relative_to(root).parts[0] != "scripts" and str(p.relative_to(root)).replace("\\", "/") not in allowed]
     if left:

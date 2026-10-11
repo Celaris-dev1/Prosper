@@ -9,6 +9,7 @@ routes/perf.py — Prosper Performance Profiling Endpoints
 """
 from __future__ import annotations
 import json, os
+from core.paths import DATA_ROOT
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -16,7 +17,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 router = APIRouter()
-BASELINE_DIR = Path(os.getenv("PROSPER_DATA_DIR", "/data")) / "perf_baselines"
+BASELINE_DIR = Path(os.getenv("PROSPER_DATA_DIR", DATA_ROOT)) / "perf_baselines"
 BASELINE_DIR.mkdir(parents=True, exist_ok=True)
 
 

@@ -8,6 +8,7 @@ which API is currently registered for that function.
 from __future__ import annotations
 import json
 import os
+from core.paths import DATA_ROOT
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -15,7 +16,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Optional
 
-_DB_PATH = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data")) / "api_trust.db"
+_DB_PATH = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT)) / "api_trust.db"
 _LOCK    = Lock()
 
 

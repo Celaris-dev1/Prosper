@@ -128,10 +128,11 @@ _MAX_JOBS = 50
 
 import sqlite3 as _sqlite3
 import os as _os
+from core.paths import DATA_ROOT
 from pathlib import Path as _Path
 from threading import Lock as _mmo_lock_cls
 _mmo_db_lock = _mmo_lock_cls()
-_MMO_DB_PATH = _Path(_os.getenv("PROSPER_WORKSPACE_DIR", "/data")) / "mmo_conductor_jobs.db"
+_MMO_DB_PATH = _Path(_os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT)) / "mmo_conductor_jobs.db"
 
 
 def _init_mmo_db() -> None:

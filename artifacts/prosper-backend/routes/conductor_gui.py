@@ -5,6 +5,7 @@ All state lives in /data/conductor (persistent).
 from __future__ import annotations
 
 import os, json, re, sys, io, zipfile, asyncio, shutil
+from core.paths import DATA_ROOT
 from pathlib import Path
 from typing import Optional
 
@@ -33,8 +34,8 @@ from conductor.gate import Gate
 from conductor.stitcher import Stitcher
 from conductor.integrator import Integrator
 
-WORKSPACE = os.getenv("PROSPER_WORKSPACE", "/data/conductor")
-SHARED_CONTRACTS = os.getenv("PROSPER_SHARED_CONTRACTS_DIR", "/data/shared_contracts")
+WORKSPACE = os.getenv("PROSPER_WORKSPACE", f"{DATA_ROOT}/conductor")
+SHARED_CONTRACTS = os.getenv("PROSPER_SHARED_CONTRACTS_DIR", f"{DATA_ROOT}/shared_contracts")
 CATALOG_PATH = Path(WORKSPACE) / "projects_catalog.json"
 Path(WORKSPACE).mkdir(parents=True, exist_ok=True)
 Path(SHARED_CONTRACTS).mkdir(parents=True, exist_ok=True)

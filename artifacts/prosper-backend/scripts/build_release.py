@@ -346,16 +346,16 @@ def mark(dst: Path, version: str, customer: str, content_key_id: str, uncompiled
         if out is not None:
             _ledger(out / "watermarks.jsonl", customer, wm)
     manifest = {"version": version, "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "python": f"{sys.version_info.major}.{sys.version_info.minor}",
-                "platform": sys.platform, "machine": platform.machine(), "content_key_id": content_key_id, "uncompiled_modules": uncompiled}
+                "platform": sys.platform, "machine": platform.machine(), "content_key_id": content_key_id, "uncompiled_modules": sorted(u.replace("\\", "/") for u in uncompiled)}
     (dst / "BUILD.json").write_text(json.dumps(manifest, indent=1))        # no customer data here: the mark lives only inside the compiled code
     return manifest
 
 
 def verify(dst: Path, compiled: bool, uncompiled: Optional[list[str]] = None) -> None:
     if compiled:
-        allowed = set(uncompiled or [])
+        allowed = {u.replace("\\", "/") for u in (uncompiled or [])}
         left = [str(p.relative_to(dst)) for p in dst.rglob("*.py") if p.relative_to(dst) not in KEEP_PY and p.relative_to(dst).parts[0] != "scripts"
-                and str(p.relative_to(dst)) not in allowed]
+                and p.relative_to(dst).as_posix() not in allowed]
         if left:
             raise SystemExit(f"source left in the release: {left[:5]} (+{max(0, len(left) - 5)} more)")
         if not list(dst.rglob("*.so")) and not list(dst.rglob("*.pyd")):

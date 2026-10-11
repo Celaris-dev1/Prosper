@@ -12,6 +12,7 @@ V28 additions on top of v4.0:
 import asyncio
 import json
 import os
+from core.paths import DATA_ROOT
 import re
 import sqlite3
 import time
@@ -42,7 +43,7 @@ MAX_CONCURRENT_TASKS  = int(os.getenv("PROSPER_AUTONOMOUS_MAX_CONCURRENT", "3"))
 MAX_PARALLEL_SUBTASKS = int(os.getenv("PROSPER_AUTONOMOUS_MAX_PARALLEL_SUBTASKS", "4"))
 STAGNATION_MINUTES    = float(os.getenv("PROSPER_STAGNATION_MINUTES", "30"))
 
-_DATA_DIR = Path(os.getenv("PROSPER_WORKSPACE_DIR", "/data"))
+_DATA_DIR = Path(os.getenv("PROSPER_WORKSPACE_DIR", DATA_ROOT))
 _DATA_DIR.mkdir(parents=True, exist_ok=True)
 _DB_PATH  = _DATA_DIR / "autonomous_tasks.db"
 _db_lock  = Lock()

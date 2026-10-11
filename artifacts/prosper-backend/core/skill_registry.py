@@ -13,11 +13,12 @@ Extends the base skill harvester with:
 """
 from __future__ import annotations
 import asyncio, json, os, time, uuid
+from core.paths import DATA_ROOT
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Set, Set, Tuple
 
-REGISTRY_DB = Path(os.getenv("PROSPER_SKILLS_DB", "/data/prosper_skills.jsonl"))
+REGISTRY_DB = Path(os.getenv("PROSPER_SKILLS_DB", f"{DATA_ROOT}/prosper_skills.jsonl"))
 REGISTRY_DB.parent.mkdir(parents=True, exist_ok=True)
 
 # V3: Stage definitions for skill composition

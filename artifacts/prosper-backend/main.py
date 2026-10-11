@@ -18,6 +18,13 @@ Prosper Orchestrator — main.py 5.1
   - core/intent_router.py — LLM pipeline decomposer powering /run
   - website/admin.html — Secure browser admin dashboard for license management
 """
+
+import sys as _sys
+for _s in (_sys.stdout, _sys.stderr):                  # a console or log file in a legacy code page (Windows) must not crash on symbols in log lines
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 # Load .env first — before any other imports so all env vars are available
 import os as _os
 from pathlib import Path as _Path
