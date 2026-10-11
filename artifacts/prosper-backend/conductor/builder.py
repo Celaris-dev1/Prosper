@@ -5519,10 +5519,15 @@ Be surgical."""
         # buffers or textures, or is absurdly scaled is dropped to the fallback
         # list now, not discovered during play.
         try:
-            from .asset_fetcher.asset_gate import inspect_model
+            from .asset_fetcher.asset_gate import inspect_model, inspect_sprite
             _kept, _rejected = [], []
             for e in _sourced:
                 lp = e.get("local_path") or ""
+                if lp.lower().endswith((".png", ".webp")) and e.get("type") == "sprite":
+                    sinfo = inspect_sprite(asset_dir.parent / lp, str(e.get("entity_id", "")).replace("hint_", "", 1))
+                    if sinfo["problems"]:
+                        _rejected.append({"entity_id": e.get("entity_id"), "problems": sinfo["problems"]})
+                        continue
                 if lp.lower().endswith((".glb", ".gltf")):
                     info = inspect_model(asset_dir.parent / lp)
                     if info["problems"]:

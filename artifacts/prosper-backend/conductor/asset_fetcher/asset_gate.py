@@ -6,6 +6,7 @@ build can act on instead of discovering a 4000-unit or empty model during play.
 from __future__ import annotations
 
 import json
+import re
 import struct
 from pathlib import Path
 from typing import Any, Dict, List
@@ -95,3 +96,72 @@ def check_generated_mesh(path: Path) -> Dict[str, Any]:
     if size and max(size) > 0 and min(size) / max(size) < GEN_MIN_ASPECT:
         problems.append(f"degenerate shape {size}: a sliver or a flat slab")
     return {"ok": not problems, "problems": problems, "info": info}
+
+
+# 2D sprites: a keyword search returns whatever shares the word. A "ball" came back as a 3x3 sheet of glow orbs with a comet tail
+# (drawn as one ball it looked like nine) and a "paddle" came back as a knight. Check the picture itself: a sheet has many separate
+# shapes, and a role has a shape (a paddle is a wide bar, a ball is round).
+_SHEET_MIN_BLOBS = 3
+_ROUND_ROLES = re.compile(r"\b(ball|orb|coin|bullet|pellet|puck)\b")
+_BAR_ROLES = re.compile(r"\b(paddle|bat|plank|bar|platform)\b")
+
+
+def _blobs(path: Path):
+    """Return (blob_count, bbox_w, bbox_h) of the opaque pixels, measured on a small copy."""
+    from PIL import Image
+    im = Image.open(path).convert("RGBA")
+    scale = 96 / max(im.size)
+    if scale < 1:
+        im = im.resize((max(1, round(im.width * scale)), max(1, round(im.height * scale))))
+    a = im.getchannel("A")
+    w, h = a.size
+    px = a.load()
+    on = [[px[x, y] > 40 for x in range(w)] for y in range(h)]
+    seen = [[False] * w for _ in range(h)]
+    sizes: List[int] = []
+    minx, miny, maxx, maxy = w, h, -1, -1
+    for y in range(h):
+        for x in range(w):
+            if not on[y][x]:
+                continue
+            minx, miny, maxx, maxy = min(minx, x), min(miny, y), max(maxx, x), max(maxy, y)
+            if seen[y][x]:
+                continue
+            n, stack = 0, [(x, y)]
+            seen[y][x] = True
+            while stack:
+                cx, cy = stack.pop()
+                n += 1
+                for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if 0 <= nx < w and 0 <= ny < h and on[ny][nx] and not seen[ny][nx]:
+                        seen[ny][nx] = True
+                        stack.append((nx, ny))
+            sizes.append(n)
+    if not sizes:
+        return 0, 0, 0
+    # Specks smaller than a tenth of the biggest shape are noise, not separate sprites.
+    big = [n for n in sizes if n >= max(sizes) * 0.1]
+    return len(big), maxx - minx + 1, maxy - miny + 1
+
+
+def inspect_sprite(path: Path, name: str = "") -> Dict[str, Any]:
+    """Check one 2D image against what its name says it is. Returns {"path", "problems": [...]}."""
+    info: Dict[str, Any] = {"path": str(path), "problems": []}
+    role = re.sub(r"[_\-]+", " ", name.lower())
+    try:
+        count, bw, bh = _blobs(Path(path))
+    except Exception as e:  # unreadable image
+        info["problems"].append(f"image does not load: {e}")
+        return info
+    if count == 0:
+        info["problems"].append("image is fully transparent")
+        return info
+    aspect = bw / max(1, bh)
+    info.update(shapes=count, aspect=round(aspect, 2))
+    if count >= _SHEET_MIN_BLOBS:
+        info["problems"].append(f"{count} separate shapes: a sprite sheet, not a single sprite")
+    if _BAR_ROLES.search(role) and aspect < 1.8:
+        info["problems"].append(f"'{name}' should be a wide bar but the shape is {aspect:.2f}:1")
+    if _ROUND_ROLES.search(role) and not 0.75 <= aspect <= 1.34:
+        info["problems"].append(f"'{name}' should be round but the shape is {aspect:.2f}:1")
+    return info

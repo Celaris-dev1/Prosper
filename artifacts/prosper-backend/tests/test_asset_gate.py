@@ -59,3 +59,25 @@ def test_3d_hints_become_models_and_materials_2d_get_no_models():
     assert t["hint_crate"] == "model" and t["hint_arena_floor"] == "material"
     flat = b("Hop", "platformer", "phaser", hints, 8)
     assert all(e["type"] != "model" for e in flat)
+
+
+def _img(path, boxes, size=(120, 120)):
+    from PIL import Image, ImageDraw
+    im = Image.new("RGBA", size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for b in boxes:
+        d.ellipse(b, fill=(255, 255, 255, 255))
+    im.save(path)
+    return path
+
+
+def test_sprite_gate_rejects_a_sheet_and_wrong_shapes(tmp_path):
+    from conductor.asset_fetcher.asset_gate import inspect_sprite
+    sheet = _img(tmp_path / "sheet.png", [(0, 0, 30, 30), (45, 0, 75, 30), (90, 0, 119, 30), (0, 60, 30, 90)])
+    assert any("sprite sheet" in p for p in inspect_sprite(sheet, "ball")["problems"])
+    one = _img(tmp_path / "one.png", [(10, 10, 110, 110)])
+    assert inspect_sprite(one, "ball")["problems"] == []
+    assert any("wide bar" in p for p in inspect_sprite(one, "paddle")["problems"])
+    bar = _img(tmp_path / "bar.png", [(0, 40, 119, 70)])
+    assert inspect_sprite(bar, "paddle")["problems"] == []
+    assert any("round" in p for p in inspect_sprite(bar, "ball")["problems"])
