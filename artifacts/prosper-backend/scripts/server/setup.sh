@@ -6,7 +6,8 @@
 #   ROLE=both    bash setup.sh      both on one server
 #
 # Safe to run again: it keeps keys and settings that already exist, and asks again only for what you want to change (press Enter to keep).
-# Secrets are typed into the prompts, never kept in this file or in the repository.
+# Secrets are typed into the prompts (or given as KEY=value on the command line), never kept in this file or in the repository.
+# Any setting below can be given up front instead of asked, for example:  GMAIL_ADDRESS=me@gmail.com BANK_NAME=Lead bash setup.sh
 set -euo pipefail
 
 ROLE="${ROLE:-licence}"
@@ -81,6 +82,7 @@ setkv() { local k="$1" v="${2//\"/}"; grep -vE "^$k=" "$ENVF" > "$ENVF.tmp" || t
 # ask KEY "question" [secret]   Enter keeps the current value
 ask() {
   local k="$1" q="$2" secret="${3:-}" cur ans=""; cur="$(getkv "$k")"
+  if [ -n "${!k:-}" ]; then setkv "$k" "${!k}"; return 0; fi      # given on the command line (KEY=value bash setup.sh): no question
   if [ -r /dev/tty ]; then
     if [ -n "$secret" ]; then
       read -rsp "$q [${cur:+set, Enter keeps it}${cur:-empty}]: " ans </dev/tty; echo
