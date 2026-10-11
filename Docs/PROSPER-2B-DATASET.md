@@ -50,3 +50,12 @@ Every value in the backend `.env`/`.env3` and `/tmp/prosper_secret`, plus token-
 2. **Provider terms.** The `seed_pack` and `git_history` records were written with Claude's help, and Anthropic's terms restrict training competing models on Claude output too; check them before using those sources.
    For `pipeline_build`: The assistant side of these records is output from third-party models (NVIDIA-hosted GLM, hcn Kimi, Mistral, DeepSeek and the Jules agent's model). Several providers forbid using their output to train a competing model. Check each one's terms before training; `meta.model` is set on repair records, and unit builds can be filtered by the usage log at `llm_usage.jsonl`.
 3. **Game code.** Generated games use CC0 asset kits (Kenney) and Poly Haven CC0 models; credits are in each project's `ATTRIBUTIONS.md`.
+
+
+## Donations from users (opt-in)
+Settings → "Share my builds" lets a user agree, download their own data as `prosper-my-builds.json`, donate it, or withdraw.
+- **Code:** `core/training_export.py` (`user_records`) builds the records from the user's own pipeline builds only (never the seed packs or fix commits), keeps `good` and `failed` builds, and removes provider keys (environment and custom providers), token-shaped strings, emails, home folders and IP addresses. `scripts/export_training_set.py` is the same operator tool as before.
+- **Consent:** off by default, stored on the user's machine, versioned (`CONSENT_VERSION` in `core/data_sharing.py`): changing the wording asks everyone again.
+- **Receiving side (the activation service):** set `PROSPER_DONATIONS_DIR` to a private folder. `POST /donate` needs a valid, active licence token, re-scrubs on arrival, limits a donation to 25 MB and one per licence per hour, and stores `<dir>/<licence ref>/<time>.jsonl`. `POST /donate/withdraw` deletes everything stored for that licence (it works even if the licence has since ended). Without `PROSPER_DONATIONS_DIR` the endpoints answer 404 and donating is off.
+- **Policy shown to users:** models trained with donated builds are free for Prosper users only. Say nothing more specific than that until a model exists.
+- **Before training on donations:** the records contain text written by third-party AI providers (see "Read this before training"), and the donor is told to share only if their providers allow it. Keep `meta.model` where it exists and do not train on records you cannot trace to a provider whose terms allow it.

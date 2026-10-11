@@ -160,6 +160,7 @@ from routes.first_build import router as first_build_router
 # ── 4.0: Production APIs ─────────────────────────────────────────────
 from routes.conductor_api   import router as conductor_api_router
 from routes.custom_providers_api import router as custom_providers_router
+from routes.data_sharing import router as data_sharing_router
 from routes.metrics_api     import router as metrics_api_router
 from routes.validation_api  import router as validation_api_router
 from routes.webhooks        import router as webhooks_router
@@ -436,6 +437,7 @@ async def auth_middleware(request: Request, call_next):
 # ── Existing routers ─────────────────────────────────────────────────
 app.include_router(think_router,   prefix="/think",   tags=["1. Plan Mode"])
 app.include_router(custom_providers_router, prefix="/api/providers", tags=["Custom providers"])
+app.include_router(data_sharing_router, prefix="/api/data-sharing", tags=["Data sharing"])
 app.include_router(think_v2_router, prefix="/think/v2", tags=["1. Plan Mode V2"])
 app.include_router(search_router,  prefix="/search",  tags=["2. Research Mode"])
 app.include_router(code_router,    prefix="/code",    tags=["3. Task Mode - Code"])

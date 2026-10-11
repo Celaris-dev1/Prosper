@@ -16,12 +16,13 @@ Prosper runs on your own machine. Your projects, generated games and AI provider
 | Download events (PIN, platform, day, IP address) | Download service | Limit abuse | Legitimate interest |
 | Support emails | You | Help you | Contract / legitimate interest |
 | Bank-transfer details (name on the transfer, reference) | Bank | Match payments | Contract |
+| Donated builds (only if you opt in): game descriptions, pipeline-written code, test results, repair attempts, with keys, emails, user-name folders and IPs removed | Settings → Share my builds | Train Prosper's models | Consent (withdrawable) |
 | Applicant / waiting-list email, if you applied | Checkout | Free-for-life and launch offers | Consent / legitimate interest **[CONFIRM how applicants were told]** |
 
 The machine fingerprint is a one-way hash of machine details, not your name. **[CONFIRM]**
 
 ## What we do not collect
-Your game prompts, projects, generated code, or AI provider keys are not sent to us. Prosper does not send usage analytics to us by default. **[CONFIRM: no outbound analytics; error reporting (Sentry) only runs if you set your own DSN.]** If we ever add opt-in sharing of builds for model training, it will be off by default and described here first.
+Your game prompts, projects, generated code, or AI provider keys are not sent to us. Prosper does not send usage analytics to us by default. **[CONFIRM: no outbound analytics; error reporting (Sentry) only runs if you set your own DSN.]** Sharing your builds to help train Prosper's models is optional, off by default, and works only after you tick the consent box in Settings. You can download exactly what would be shared as a .json file, donate it, and withdraw later; withdrawing deletes what you donated from our server. A donation is stored under your licence reference so we can find it to delete it. Models trained with donated builds are free for Prosper users only. **[CONFIRM retention and who can access donated data; CHECK that a licence-linked donation is acceptable under your privacy law]**
 
 ## AI providers
 Prompts and code go from your machine to the model providers you choose, with your keys. Their privacy terms apply, not ours.

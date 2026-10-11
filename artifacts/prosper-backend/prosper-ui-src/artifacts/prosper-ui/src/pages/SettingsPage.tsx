@@ -9,6 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { Save, LogOut } from "lucide-react";
 import { MORE_TOOLS } from "@/lib/tools";
+import { DataSharingCard } from "@/components/DataSharingCard";
 
 export function SettingsPage({ onNavigate }: { onNavigate?: (tab: string) => void }) {
   const { baseUrl, secret, setConnection, clearConnection } = useConnection();
@@ -92,6 +93,7 @@ export function SettingsPage({ onNavigate }: { onNavigate?: (tab: string) => voi
   return (
     <ScrollArea className="h-full w-full">
         <div className="max-w-4xl mx-auto space-y-6 pb-12">
+            <DataSharingCard />
             {onNavigate && (
                 <Card>
                     <CardHeader>
