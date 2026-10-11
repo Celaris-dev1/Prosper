@@ -1,0 +1,68 @@
+# Customer release for Mac (Apple silicon) on Codemagic, for when GitHub Actions minutes run out.
+# A compiled build only runs on the OS, CPU and Python minor version it was built with: this one is for Apple-silicon Macs, Python 3.12.
+# Needs one secret in a Codemagic variable group called "prosper": PROSPER_CONTENT_KEY_B64 (the owner's 32-byte template key, base64).
+# Never print it, never commit it. Without it the build still runs with a throwaway key to test the build; that zip must not be shipped.
+workflows:
+  prosper-mac-apple-silicon:
+    name: Prosper release (Mac, Apple silicon)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      groups:
+        - prosper                      # holds PROSPER_CONTENT_KEY_B64 (mark it Secure)
+      node: 20
+      vars:
+        VERSION: "0.1.0"               # change it when starting the build
+        PORT: "5173"                   # vite.config.ts insists on both; the built files do not use them
+        BASE_PATH: "/"
+    scripts:
+      - name: Python 3.12 and pnpm
+        script: |
+          brew list python@3.12 >/dev/null 2>&1 || brew install python@3.12
+          echo "PY=$(brew --prefix python@3.12)/bin/python3.12" >> $CM_ENV
+          npm install -g pnpm@9
+      - name: Build the web interface
+        script: |
+          cd artifacts/prosper-backend/prosper-ui-src/artifacts/prosper-ui
+          pnpm install --frozen-lockfile=false
+          pnpm run build
+      - name: Python packages and the compiler
+        script: |
+          cd artifacts/prosper-backend
+          $PY -m venv "$HOME/venv"
+          "$HOME/venv/bin/pip" install --upgrade pip
+          "$HOME/venv/bin/pip" install -r requirements.txt cython setuptools wheel
+      - name: Write the template key (outside the repository)
+        script: |
+          "$HOME/venv/bin/python" - <<'PYEOF'
+          import base64, os, pathlib, secrets
+          p = pathlib.Path(os.environ["HOME"]) / "content_key.bin"
+          if os.environ.get("PROSPER_CONTENT_KEY_B64"):
+              raw = base64.b64decode(os.environ["PROSPER_CONTENT_KEY_B64"])
+              assert len(raw) == 32, "PROSPER_CONTENT_KEY_B64 must decode to 32 bytes"
+              print("using the owner's template key")
+          else:
+              raw = secrets.token_bytes(32)
+              print("WARNING: no template key set: this is a TEST build with a throwaway key. Do not ship it.")
+          p.write_bytes(raw)
+          PYEOF
+          echo "PROSPER_CONTENT_KEY_PATH=$HOME/content_key.bin" >> $CM_ENV
+      - name: Build the release
+        script: |
+          cd artifacts/prosper-backend
+          "$HOME/venv/bin/python" scripts/build_release.py --out "$HOME/release" --version "$VERSION" --jobs 4
+      - name: Smoke test the built release
+        script: |
+          cd artifacts/prosper-backend
+          "$HOME/venv/bin/python" scripts/release_smoke.py "$HOME/release/prosper"
+      - name: Test the Mac installer
+        script: |
+          T="$HOME/mactest"; rm -rf "$T"; mkdir -p "$T"
+          PROSPER_NO_OPEN=1 PROSPER_APPS_DIR="$T/Applications" PROSPER_BIN_DIR="$T/bin" sh "$HOME/release/prosper/scripts/macos/install.sh"
+          test -x "$T/Applications/Prosper.app/Contents/MacOS/Prosper"
+          test -f "$T/Applications/Prosper.app/Contents/Info.plist"
+          test -x "$T/bin/prosper"
+          plutil -lint "$T/Applications/Prosper.app/Contents/Info.plist"
+    artifacts:
+      - /Users/builder/release/prosper-*.zip
+      - /Users/builder/release/prosper-*.zip.sha256
