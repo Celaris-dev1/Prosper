@@ -83,7 +83,11 @@ def stage(out: Path) -> Path:
     rel_req = ROOT / "requirements-release.txt"                  # customers get the runtime packages only, saved under the usual name the launcher reads
     shutil.copy2(rel_req if rel_req.is_file() else ROOT / "requirements.txt", dst / "requirements.txt")
     # ui/dist is a symlink to the vite output; Windows checks symlinks out as plain files, so look at the real output folder too
-    ui = next((c for c in ((ROOT / "ui" / "dist"), ROOT / "prosper-ui-src" / "artifacts" / "prosper-ui" / "dist" / "public") if (c / "index.html").is_file()), ROOT / "ui" / "dist")
+    real = ROOT / "prosper-ui-src" / "artifacts" / "prosper-ui" / "dist" / "public"
+    ui = next((c for c in (real, ROOT / "ui" / "dist") if (c.is_dir() and (c / "index.html").is_file())), None)
+    if ui is None:
+        seen = [str(p.relative_to(ROOT)) for p in (real.parent, real) if p.exists()]
+        raise SystemExit(f"web interface build not found (looked in {real}); present: {seen or 'nothing'}. Build it first: pnpm run build")
     if not (ui / "index.html").is_file():
         raise SystemExit("the web interface is not built: run `pnpm build` in prosper-ui-src/artifacts/prosper-ui first (see Docs/RELEASE-BUILD.md)")
     copy_tree(ui, dst / "ui" / "dist")
