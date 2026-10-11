@@ -1,6 +1,6 @@
 # Legal review guide (start here)
 
-Seven documents, all drafts, none reviewed by a lawyer.
+Six documents (this one and five drafts), all drafts, none reviewed by a lawyer.
 
 | File | What it is | Status |
 |---|---|---|
