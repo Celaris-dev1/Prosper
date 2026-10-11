@@ -24,7 +24,7 @@ export function LicensePage() {
     if (!licenseKey.trim()) { toast.error("Enter a license key"); return; }
     setActivating(true);
     try {
-      await prosperFetch("/activation/activate", { method: "POST", body: JSON.stringify({ license_key: licenseKey }) });
+      await prosperFetch("/activation/activate", { method: "POST", body: JSON.stringify({ pin: licenseKey.trim().toUpperCase() }) });
       toast.success("License activated");
       setLicenseKey("");
       loadStatus();
