@@ -37,8 +37,19 @@ def main() -> int:
     ap.add_argument("--python", default=sys.executable)
     ap.add_argument("--port", type=int, default=8139)
     a = ap.parse_args()
-    root = Path(a.release).resolve()
+    src_root = Path(a.release).resolve()
     problems: list[str] = []
+    # Boot a hard-linked copy: the server writes logs, databases and bytecode next to its code, and none of that may land in the release being tested.
+    work = tempfile.mkdtemp(prefix="prosper-smoke-tree-")
+    root = Path(work) / "prosper"
+    def _link(s: str, d: str):
+        try:
+            os.link(s, d)
+        except OSError:
+            import shutil
+            shutil.copy2(s, d)
+    import shutil
+    shutil.copytree(src_root, root, copy_function=_link)
 
     manifest = json.loads((root / "BUILD.json").read_text()) if (root / "BUILD.json").is_file() else {}
     allowed = set(manifest.get("uncompiled_modules", []))
@@ -84,6 +95,7 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             proc.kill()
         log.close()
+    shutil.rmtree(work, ignore_errors=True)
     if problems:
         print("SMOKE FAILED")
         for p in problems:

@@ -49,7 +49,7 @@ VALID_EMIT = (
 def _route_secret(monkeypatch):
     """The API middleware checks PROSPER_SECRET_KEY (no hardcoded default any more) and the licence gate answers 402 until a licence
     is active; the route tests send this secret and run as a developer build."""
-    monkeypatch.setenv("PROSPER_SECRET_KEY", "prospernwo")
+    monkeypatch.setenv("PROSPER_SECRET_KEY", "test-secret")
     monkeypatch.setenv("PROSPER_SKIP_LICENSE", "1")
 
 
@@ -663,7 +663,7 @@ async def test_t12_route_post_conductor_v2_start_returns_job_id():
         response = client.post(
             "/api/conductor/start",
             json={"description": "A simple 2D platformer with a player character that runs and jumps across levels, collecting coins and avoiding hazards with progressive difficulty and a score display", "platform": "phaser+js", "title": "Test Unified Platformer"},
-            headers={"X-Prosper-Secret": "prospernwo"},
+            headers={"X-Prosper-Secret": "test-secret"},
         )
 
     assert response.status_code == 202
@@ -730,7 +730,7 @@ async def test_t13_route_get_conductor_v2_returns_patch_rounds():
     with patch.object(unified, "get_conductor_service", return_value=_FakeService()):
         response = client.get(
             "/api/conductor/status/test-prime-123",
-            headers={"X-Prosper-Secret": "prospernwo"},
+            headers={"X-Prosper-Secret": "test-secret"},
         )
 
     assert response.status_code == 200
@@ -836,11 +836,11 @@ async def test_t16_existing_routes_unaffected():
     client = TestClient(app)
 
     # /game/build list endpoint (single prefix, no /game/game doubling)
-    response = client.get("/game/build", headers={"X-Prosper-Secret": "prospernwo"})
+    response = client.get("/game/build", headers={"X-Prosper-Secret": "test-secret"})
     assert response.status_code == 200
 
     # The unified conductor is mounted at /api/conductor
-    response = client.get("/api/conductor/projects", headers={"X-Prosper-Secret": "prospernwo"})
+    response = client.get("/api/conductor/projects", headers={"X-Prosper-Secret": "test-secret"})
     assert response.status_code == 200
 
     # No legacy double-prefix leak on the game router

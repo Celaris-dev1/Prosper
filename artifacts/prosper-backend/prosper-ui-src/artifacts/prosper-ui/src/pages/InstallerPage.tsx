@@ -58,8 +58,8 @@ const PLATFORMS = ["linux", "android", "macos", "windows"];
 
 export function InstallerPage() {
   const [role, setRole] = usePersist("installer_role", "orchestrator");
-  const [masterUrl, setMasterUrl] = usePersist("installer_master", "https://prospernwog-prosper-v27.hf.space");
-  const [secretKey, setSecretKey] = usePersist("installer_secret", "prospernwo");
+  const [masterUrl, setMasterUrl] = usePersist("installer_master", "");
+  const [secretKey, setSecretKey] = usePersist("installer_secret", "");
   const [agentName, setAgentName] = usePersist("installer_name", "");
   const [tunnelToken, setTunnelToken] = usePersist("installer_tunnel", "");
   const [masters, setMasters] = usePersist("installer_masters", "");
@@ -72,8 +72,8 @@ export function InstallerPage() {
 
   const buildCommand = () => {
     const parts = [`python3 pre_installer.py --role ${role}`];
-    if (masterUrl && masterUrl !== "https://prospernwog-prosper-v27.hf.space") parts.push(`--master "${masterUrl}"`);
-    if (secretKey && secretKey !== "prospernwo") parts.push(`--secret "${secretKey}"`);
+    if (masterUrl) parts.push(`--master "${masterUrl}"`);
+    if (secretKey) parts.push(`--secret "${secretKey}"`);
     if (agentName) parts.push(`--name "${agentName}"`);
     if (tunnelToken) parts.push(`--tunnel-token "${tunnelToken}"`);
     if (masters) parts.push(`--masters "${masters}"`);

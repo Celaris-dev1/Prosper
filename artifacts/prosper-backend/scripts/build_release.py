@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 INCLUDE_DIRS = ["core", "routes", "conductor", "memory", "addons", "agent", "contracts", "packs", "scaffolds", "tools", "swarm"]
-INCLUDE_FILES = ["main.py", "config.py", "mcp_server.py", "requirements.txt", "Install Prosper.bat"]
+INCLUDE_FILES = ["main.py", "config.py", "mcp_server.py", "Install Prosper.bat"]
 SKIP_DIR_NAMES = {"__pycache__", "tests", "node_modules", ".git", ".venv", "data", "build", "dist", ".pytest_cache"}
 SKIP_SUFFIXES = {".pyc", ".pyo", ".db", ".db-shm", ".db-wal", ".log", ".env", ".bak"}
 OWNER_ONLY = {Path("core/activation_server.py"), Path("core/release_stamp.py")}   # the licence service and the stamping tool stay with the owner
@@ -80,6 +80,8 @@ def stage(out: Path) -> Path:
     for f in INCLUDE_FILES:
         if (ROOT / f).is_file():
             shutil.copy2(ROOT / f, dst / f)
+    rel_req = ROOT / "requirements-release.txt"                  # customers get the runtime packages only, saved under the usual name the launcher reads
+    shutil.copy2(rel_req if rel_req.is_file() else ROOT / "requirements.txt", dst / "requirements.txt")
     ui = (ROOT / "ui" / "dist").resolve()
     if not (ui / "index.html").is_file():
         raise SystemExit("the web interface is not built: run `pnpm build` in prosper-ui-src/artifacts/prosper-ui first (see Docs/RELEASE-BUILD.md)")
@@ -353,6 +355,9 @@ def verify(dst: Path, compiled: bool, uncompiled: Optional[list[str]] = None) ->
             raise SystemExit(f"source left in the release: {left[:5]} (+{max(0, len(left) - 5)} more)")
         if not list(dst.rglob("*.so")) and not list(dst.rglob("*.pyd")):
             raise SystemExit("no compiled modules found")
+    junk = [str(p.relative_to(dst)) for p in dst.rglob("*") if p.is_file() and (p.suffix in (".pyc", ".db", ".log", ".jsonl") or "__pycache__" in p.parts)]
+    if junk:
+        raise SystemExit(f"runtime leftovers in the release (was it booted before packaging?): {junk[:5]} (+{max(0, len(junk) - 5)} more)")
     for bad in (".env", "data/.master_key"):
         if (dst / bad).exists():
             raise SystemExit(f"{bad} must not be in a release")
@@ -364,13 +369,22 @@ def verify(dst: Path, compiled: bool, uncompiled: Optional[list[str]] = None) ->
 
 
 def zip_release(out: Path, dst: Path, version: str) -> Path:
+    import zipfile
     tag = f"{version}-{sys.platform}-{platform.machine().lower()}-cp{sys.version_info.major}{sys.version_info.minor}"
-    base = out / f"prosper-{tag}"
-    shutil.make_archive(str(base), "zip", out, "prosper")
-    z = Path(str(base) + ".zip")
+    z = out / f"prosper-{tag}.zip"
+    z.unlink(missing_ok=True)
+    n = 0
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for p in sorted(dst.rglob("*")):
+            if p.is_dir() or "__pycache__" in p.parts or p.suffix in (".pyc", ".db", ".log", ".jsonl", ".part"):
+                continue
+            info = zipfile.ZipInfo.from_file(p, Path("prosper") / p.relative_to(dst))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, p.read_bytes())
+            n += 1
     digest = hashlib.sha256(z.read_bytes()).hexdigest()
     (out / (z.name + ".sha256")).write_text(f"{digest}  {z.name}\n")
-    log(f"{z.name}  {z.stat().st_size / 1e6:.1f} MB  sha256 {digest[:16]}…")
+    log(f"{z.name}  {n} files  {z.stat().st_size / 1e6:.1f} MB  sha256 {digest[:16]}…")
     return z
 
 

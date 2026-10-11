@@ -1,0 +1,70 @@
+# Packages a customer's install needs. Generated from requirements.txt by dropping developer-only tools (pylint, black, isort, mypy, pytest-cov).
+# Core
+fastapi>=0.104.0,<1.0
+uvicorn>=0.24.0,<1.0
+pydantic>=2.6,<3.0
+python-multipart>=0.0.6,<1.0
+
+# Async & Concurrency
+httpx>=0.27,<1.0
+aiohttp>=3.9,<4.0
+
+# Database
+sqlalchemy>=2.0,<3.0
+sqlalchemy[asyncio]>=2.0,<3.0
+aiosqlite>=0.19,<1.0  # SQLite async driver
+asyncpg>=0.29,<1.0    # PostgreSQL async driver (optional)
+aiomysql>=0.2,<1.0    # MySQL async driver (optional)
+
+# LLM Providers
+groq>=0.10,<1.0
+anthropic>=0.28,<1.0
+google-generativeai>=0.5,<1.0
+
+# YAML for specs
+pyyaml>=6.0,<7.0
+
+# Memory system (memory/vector_store.py, memory/graph_store.py) and web-scraping
+# asset fetchers import these unconditionally at module load time; without them
+# main.py fails to import at all (numpy, faiss-cpu, networkx) or the asset
+# router silently disables itself (beautifulsoup4).
+numpy>=1.26,<3.0
+faiss-cpu>=1.8,<2.0
+fastembed>=0.3          # real embeddings without torch (ONNX); without an embedder memory silently uses zero vectors
+networkx>=3.0,<4.0
+beautifulsoup4>=4.12,<5.0
+
+# Monitoring & Logging
+python-json-logger>=2.0,<3.0
+opentelemetry-api>=1.20,<2.0
+opentelemetry-sdk>=1.20,<2.0
+
+# Security
+cryptography>=42,<43
+python-jose[cryptography]>=3.3,<4.0
+pyjwt[crypto]>=2.8,<3          # the licence verifier (core/license_verifier.py) imports `jwt`; python-jose does not provide it
+stripe>=7,<13                   # checkout and the webhook (routes/payments.py), used on the owner's server
+
+# Utilities
+python-dotenv>=1.0,<2.0
+pendulum>=3.0,<4.0  # Better datetime handling
+tenacity>=8.3,<9.0  # Retry library
+psutil>=5.9,<6.0    # System monitoring (used in main.py)
+
+# Test runner (the pipeline runs pytest on generated services)
+pytest>=7.4,<8.0
+pytest-asyncio>=0.23,<1.0
+
+# Optional: Redis for distributed queue
+redis>=5.0,<6.0  # Uncomment for production deployment
+rich>=13.0.0
+
+# conductor/verify_l2.py imports this unconditionally at module load time.
+# Without it, L2 sandbox verification (and its graceful no-daemon ADVISORY_FAIL
+# fallback) never runs at all, and every tier>=1 unit hard-parks in
+# AWAITING_REVIEW instead of getting a real (or advisory) verification record.
+docker>=7.0,<8.0
+
+# ── 5.5: MCP Client + Server ──────────────────────────────────────────────────
+# Official Anthropic Model Context Protocol SDK
+mcp>=1.0,<2.0
