@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 INCLUDE_DIRS = ["core", "routes", "conductor", "memory", "addons", "agent", "contracts", "packs", "scaffolds", "tools", "swarm"]
-INCLUDE_FILES = ["main.py", "config.py", "mcp_server.py", "Install Prosper.bat"]
+INCLUDE_FILES = ["main.py", "config.py", "mcp_server.py", "Install Prosper.bat", "Install Prosper.command"]
 SKIP_DIR_NAMES = {"__pycache__", "tests", "node_modules", ".git", ".venv", "data", "build", "dist", ".pytest_cache"}
 SKIP_SUFFIXES = {".pyc", ".pyo", ".db", ".db-shm", ".db-wal", ".log", ".env", ".bak"}
 OWNER_ONLY = {Path("core/activation_server.py"), Path("core/release_stamp.py")}   # the licence service and the stamping tool stay with the owner
@@ -95,7 +95,7 @@ def stage(out: Path) -> Path:
     for name in ("prosper_launcher.py",):
         (dst / "scripts").mkdir(exist_ok=True)
         shutil.copy2(ROOT / "scripts" / name, dst / "scripts" / name)
-    for sub in ("linux", "windows"):
+    for sub in ("linux", "windows", "macos"):
         copy_tree(ROOT / "scripts" / sub, dst / "scripts" / sub)
     (dst / "core" / "_wm.py").write_text(f'WM = "{WM_PLACEHOLDER}"\n', encoding="utf-8")
     for d in ("data", "data/uploads", "data/conductor", "data/memory"):
