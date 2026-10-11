@@ -6,6 +6,9 @@
 name: release
 
 on:
+  push:                                  # only when this workflow itself changes, so a feature branch can test it before it reaches the default branch
+    branches: ["claude/**"]
+    paths: [".github/workflows/release.yml"]
   workflow_dispatch:
     inputs:
       version:
@@ -65,14 +68,14 @@ jobs:
               f.write(f"PROSPER_CONTENT_KEY_PATH={p}\n")
 
       - name: Build the release
-        run: python scripts/build_release.py --out "${{ runner.temp }}/release" --version "${{ inputs.version }}" --jobs 4
+        run: python scripts/build_release.py --out "${{ runner.temp }}/release" --version "${{ inputs.version || '0.1.0-test' }}" --jobs 4
 
       - name: Smoke test the built release
         run: python scripts/release_smoke.py "${{ runner.temp }}/release/prosper"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: prosper-${{ inputs.version }}-${{ matrix.os }}
+          name: prosper-${{ inputs.version || '0.1.0-test' }}-${{ matrix.os }}
           path: |
             ${{ runner.temp }}/release/prosper-*.zip
             ${{ runner.temp }}/release/prosper-*.zip.sha256
