@@ -19,6 +19,7 @@ import base64
 import hmac
 import json
 import os
+import secrets
 import time
 from pathlib import Path
 from typing import Optional
@@ -176,7 +177,7 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
         if payload.get("format") != "prosper-training/1" or not isinstance(records, list) or not records:
             raise HTTPException(400, "unsupported donation format")
         jti = claims["jti"]
-        if now() - last_donation.get(jti, 0) < 3600:
+        if now() - last_donation.get(jti, 0) < 3600:          # kept in memory only, never written next to the donation
             raise HTTPException(429, "You donated less than an hour ago. Try again later.")
         from core.training_export import Scrubber
         scrub = Scrubber([], pii=True)                     # defence in depth: scrub again on arrival, never trust the client
@@ -189,30 +190,30 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
                           "meta": {k: v for k, v in (r.get("meta") or {}).items() if isinstance(v, (str, int, float, bool)) and k != "path"}})
         if not clean:
             raise HTTPException(400, "no valid records")
-        d = donations_dir / jti
-        d.mkdir(parents=True, exist_ok=True)
-        out = d / f"{int(now())}.jsonl"
+        # Nothing here identifies the donor: the licence was checked above and is not stored. The donor's copy of Prosper keeps this random
+        # receipt, and only the receipt can delete the donation.
+        receipt = secrets.token_urlsafe(24)
+        donations_dir.mkdir(parents=True, exist_ok=True)
+        out = donations_dir / f"{receipt}.jsonl"
         out.write_text("".join(json.dumps(c, ensure_ascii=False) + "\n" for c in clean))
         try:
             out.chmod(0o600)
         except OSError:
             pass
         last_donation[jti] = now()
-        return {"stored": len(clean), "consent_version": payload.get("consent_version", "")}
+        return {"stored": len(clean), "receipt": receipt, "consent_version": payload.get("consent_version", "")}
 
     @app.post("/donate/withdraw")
     async def donate_withdraw(request: Request):
         if donations_dir is None:
             raise HTTPException(404, "donations are not enabled on this server")
         b = await request.json()
-        claims = _donor(b.get("token", ""), active=False)   # an expired or revoked licence can still withdraw: only a bad token is refused
-        d = donations_dir / claims["jti"]
         n = 0
-        if d.is_dir():
-            for f in d.glob("*.jsonl"):
+        for rc in b.get("receipts", []):
+            f = donations_dir / f"{rc}.jsonl" if isinstance(rc, str) and rc.replace("-", "").replace("_", "").isalnum() else None
+            if f and f.is_file():
                 n += sum(1 for _ in f.open())
                 f.unlink()
-            d.rmdir()
         return {"deleted": n}
 
     # ---- private download: PIN -> short-lived signed link -> a copy stamped with this customer's mark

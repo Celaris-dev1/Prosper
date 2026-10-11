@@ -86,14 +86,20 @@ def donation(n=2, email="x@y.com"):
     return {"format": "prosper-training/1", "consent_version": "v", "records": [rec] * n}
 
 
-def test_donation_is_stored_rescrubbed_and_withdrawable(server):
+def test_donation_is_anonymous_rescrubbed_and_withdrawable(server):
     c, token, clock, d = server
     r = c.post("/donate", json={"token": token, "payload": donation()})
     assert r.status_code == 200 and r.json()["stored"] == 2
-    f = next(d.rglob("*.jsonl")).read_text()
+    receipt = r.json()["receipt"]
+    files = list(d.rglob("*.jsonl"))
+    assert len(files) == 1 and files[0].name == f"{receipt}.jsonl"
+    f = files[0].read_text()
     assert "x@y.com" not in f and "/home/ada" not in f                  # scrubbed again on arrival
+    import hashlib
+    assert hashlib.sha256(b"x").hexdigest() not in f and token not in f and "ada@example.com" not in str(files[0]) + f   # nothing about the donor is stored
     assert c.post("/donate", json={"token": token, "payload": donation()}).status_code == 429
-    w = c.post("/donate/withdraw", json={"token": token})
+    assert c.post("/donate/withdraw", json={"receipts": ["../../etc/passwd", "nope"]}).json()["deleted"] == 0
+    w = c.post("/donate/withdraw", json={"receipts": [receipt]})
     assert w.json()["deleted"] == 2 and not list(d.rglob("*.jsonl"))
 
 

@@ -7,7 +7,7 @@ Six documents (this one and five drafts), all drafts, none reviewed by a lawyer.
 | `EULA-draft.md` | Licence a customer accepts to install Prosper | v0.2, updated for free plans, 72 h check, 7-day grace, AI providers, beta |
 | `TERMS-draft.md` | Who owns the games Prosper makes, credits, acceptable use, payment | v0.1, unchanged, needs the lawyer's liability/law sections |
 | `PRIVACY-draft.md` | What data we collect and why | new, has **[CONFIRM]** facts to verify |
-| `FREE-PLANS-AND-REFUNDS-draft.md` | Free-for-life, the first-100 offer, cancellation, refunds | new, refund policy not chosen yet |
+| `FREE-PLANS-AND-REFUNDS-draft.md` | Free-for-life (person's life), the first-100 offer (no date; ends when the 100th person uses the code), cancellation, refunds | new, refund policy not chosen yet |
 | `THIRD-PARTY-draft.md` | Outline of open-source and asset licences | outline only, needs a generated list |
 | (this file) | Questions and risks | |
 
@@ -20,12 +20,12 @@ Six documents (this one and five drafts), all drafts, none reviewed by a lawyer.
 - Expired, unpaid or revoked licences stop opening the templates; the customer's games are not deleted.
 
 ## Decisions the owner must make before the lawyer can finish
-1. **Company name, country, address, support email** (every `[Company]`, `[Country]`).
+1. **Registered address of Prolu** (company name, Nigeria and support email prosper@omumail.co are now filled in). Is Prolu a registered company (CAC) or a sole trader? The documents say "a business based in Nigeria".
 2. **Refund rule** (FREE-PLANS section 5).
-3. **What "free for life" means** (product life vs the person's) and which plan it covers.
+3. ~~What "free for life" means~~ Decided: the life of the person; Solo plan. The lawyer should check the wording.
 4. **Whether to list the checkout applicants as consenting** to be emailed or tracked (PRIVACY, applicant row).
 5. **Liability cap** amount, including for free licences.
-6. **Jurisdictions you will sell in** (EU/UK consumer rights change section 5 of the EULA and the refund text).
+6. **Other countries you will sell in** (EU/UK consumer rights change section 5 of the EULA and the refund text). Nigeria is the home law.
 
 ## Risks to ask the lawyer about
 - **Hard stop on a failed licence check** (EULA 5): acceptable under consumer law in your target countries?
@@ -37,7 +37,8 @@ Six documents (this one and five drafts), all drafts, none reviewed by a lawyer.
 - **Opt-in build donation for training** (planned, not built): needs its own consent text before launch.
 - **Name "Prosper"**: run a trademark search in your sales countries before you spend on branding.
 - **Asset licences**: CC-BY credits must survive in every shipped game; generated 3D models and AI images may have unclear rights.
-- **Selling via Stripe/bank transfer**: tax (VAT/sales tax) registration and invoicing rules for digital goods. **[CHECK]**
+- **Selling via Stripe, Paystack and bank transfer**: Nigerian VAT (7.5%) and invoicing rules for digital goods, and tax for sales abroad. **[CHECK]**
+- **Nigeria-specific**: NDPA 2023 registration and DPO duties, consumer-protection rules (FCCPC), and whether the EULA's foreign-law carve-outs are right.
 - **Code-signing and app notarization** are not legal documents but affect what users see: unsigned installers show warnings on Windows and Mac.
 
 ## Not covered
