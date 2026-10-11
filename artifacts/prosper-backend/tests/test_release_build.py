@@ -84,3 +84,19 @@ def test_pydantic_models_with_methods_are_detected(tmp_path):
     a = tmp_path / "a.py"; a.write_text("from pydantic import BaseModel\nclass M(BaseModel):\n    x: int\n    def f(self): return 1\n")
     b = tmp_path / "b.py"; b.write_text("from pydantic import BaseModel\nclass M(BaseModel):\n    x: int\n")
     assert br.has_pydantic_methods(a) and not br.has_pydantic_methods(b)
+
+
+def test_launcher_points_server_data_at_home(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("launcher_t", Path(__file__).resolve().parents[1] / "scripts" / "prosper_launcher.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    monkeypatch.delenv("PROSPER_WORKSPACE_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    env = mod.server_env(8000)
+    assert env["PROSPER_WORKSPACE_DIR"].startswith(str(tmp_path))
+    assert Path(env["PROSPER_WORKSPACE_DIR"]).is_dir()
+    monkeypatch.setenv("PROSPER_WORKSPACE_DIR", str(tmp_path / "mine"))
+    assert mod.server_env(8000)["PROSPER_WORKSPACE_DIR"] == str(tmp_path / "mine")

@@ -59,7 +59,15 @@ def main() -> int:
         problems.append(f"{len(left)} unexpected .py source files, for example {left[:3]}")
 
     home = tempfile.mkdtemp(prefix="prosper-smoke-")
-    env = {**os.environ, "HOME": home, "USERPROFILE": home, "PROSPER_WORKSPACE": os.path.join(home, "ws"), "PYTHONUNBUFFERED": "1"}
+    os.environ["HOME"] = os.environ["USERPROFILE"] = home       # the launcher reads the home folder when it builds the server's environment
+    for var in ("PROSPER_WORKSPACE_DIR", "PROSPER_DATA_DIR"):
+        os.environ.pop(var, None)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("prosper_launcher_under_test", root / "scripts" / "prosper_launcher.py")
+    launcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launcher)
+    env = launcher.server_env(a.port)                          # same environment the real launcher gives the server
+    env.update({"HOME": home, "USERPROFILE": home, "PROSPER_WORKSPACE": os.path.join(home, "ws")})
     for var in ("PROSPER_DEV_MODE", "PROSPER_SKIP_LICENSE", "DEBUG", "PROSPER_RELEASE"):
         env.pop(var, None)
     log = open(os.path.join(home, "server.log"), "wb")

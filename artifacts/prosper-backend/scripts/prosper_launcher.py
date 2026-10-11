@@ -164,7 +164,7 @@ def start(say: Say) -> dict:
         raise RuntimeError("No free port found near 8000. Close other programs or set PROSPER_PORT.")
     say("Starting Prosper")
     RUN_DIR.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "PORT": str(port), "PYTHONUNBUFFERED": "1"}
+    env = server_env(port)
     log = open(LOG_FILE, "ab")
     kw: dict = {}
     if IS_WIN:
@@ -297,6 +297,17 @@ def run_gui() -> int:
     threading.Thread(target=work, daemon=True).start()
     root.mainloop()
     return 1 if "err" in result else 0
+
+
+def server_env(port: int) -> dict:
+    """Environment the server runs with. The backend defaults its data folder to /data, which an ordinary user cannot create, so
+    point it at a folder in the user's home unless they chose one."""
+    env = {**os.environ, "PORT": str(port), "PYTHONUNBUFFERED": "1"}
+    data = Path(env.get("PROSPER_WORKSPACE_DIR") or (Path.home() / ".prosper" / "data"))
+    data.mkdir(parents=True, exist_ok=True)
+    env["PROSPER_WORKSPACE_DIR"] = str(data)
+    env.setdefault("PROSPER_DATA_DIR", str(data))
+    return env
 
 
 def main() -> int:
