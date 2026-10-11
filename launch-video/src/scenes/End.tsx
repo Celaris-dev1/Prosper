@@ -23,7 +23,7 @@ export const End = () => {
   return (
     <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', opacity: lin(frame, 0, 12)}}>
       <div style={{display: 'flex', alignItems: 'center', gap: 40}}>
-        <Mark cell={16} />
+        <Mark cell={22} />
         <div
           style={{
             fontFamily: serif,

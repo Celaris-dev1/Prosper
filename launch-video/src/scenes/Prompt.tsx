@@ -98,7 +98,7 @@ export const Prompt = () => {
         {/* sidebar */}
         <div style={{position: 'absolute', left: 0, top: 56, bottom: 0, width: SIDEBAR, borderRight: `1px solid ${colors.line}`, padding: '28px 24px', boxSizing: 'border-box'}}>
           <div style={{display: 'flex', alignItems: 'center', gap: 14, marginBottom: 36}}>
-            <Mark cell={5} glow={0.5} />
+            <Mark cell={6} glow={0.5} />
             <span style={{fontFamily: serif, fontStyle: 'italic', fontSize: 34, color: colors.text}}>Prosper</span>
           </div>
           <div style={{fontFamily: mono, fontSize: 16, letterSpacing: '0.14em', color: colors.muted, marginBottom: 14}}>PROJECTS</div>

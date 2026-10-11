@@ -17,7 +17,7 @@ export const Wordmark = () => {
   return (
     <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', opacity: out}}>
       <div style={{display: 'flex', alignItems: 'center', gap: 44 * textIn}}>
-        <Mark cell={20} />
+        <Mark cell={28} />
         <div style={{overflow: 'hidden', maxWidth: 900 * textIn}}>
           <div
             style={{
@@ -38,7 +38,7 @@ export const Wordmark = () => {
       <div
         style={{
           position: 'absolute',
-          top: 540 + markSize(20) / 2 + 70,
+          top: 540 + markSize(28) / 2 + 70,
           fontFamily: mono,
           fontSize: 34,
           letterSpacing: '0.04em',
