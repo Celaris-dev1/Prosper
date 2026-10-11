@@ -63,3 +63,10 @@ alert matches the order's amount  ──► PIN issued, emailed to the customer,
 * The licence token is valid 366 days; revocation and failed payments take effect through the 72-hour `/verify` check plus the 7-day grace, so up to about ten days after a cancellation.
 * A licence token without a `machine_id` is not machine-bound: the activation service always binds it, so do not hand-issue unbound tokens for paying customers.
 * `core/license_system.py` (Paystack) and `core/license_validator.py` (ProsperAuth) are older, separate licence systems used by the setup wizard and are not part of this chain. Decide whether to delete them; do not rely on them.
+
+## The two free PINs
+
+- **Free for life** (for everyone who applied at checkout): `python scripts/promo_tool.py lifetime --emails-file applicants.txt` prints one PIN per person. Asking again for the same email returns the same PIN. Each is its own PIN, so one can be revoked without touching the rest.
+- **Launch code** (the first 100 people, 2 months free): `python scripts/promo_tool.py launch --cap 100 --days 60` prints one shared code. Each person who activates with it gets a personal PIN whose free term runs 60 days from their own first activation. The 101st gets "All of the launch spots have been taken." One machine counts as one person, so it cannot use up the spots. `promo_tool.py status CODE` shows how many are left.
+- When a free term ends the licence stops working (after the usual 3 days of grace); the person pays through checkout, as for any licence. Both PIN types go through the same activation, seat, revoke and download-link paths as a paid PIN.
+- Both default to the Solo plan; pass `--tier` for another.

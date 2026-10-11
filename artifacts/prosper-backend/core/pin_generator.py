@@ -285,3 +285,105 @@ def remove_machine(pin: str, machine_id: str) -> bool:
     rec["machines"] = machines
     _save_db(db)
     return True
+
+
+# ---- promotional licences -------------------------------------------------------------------------------------------------------------
+# Two kinds, both free: a "lifetime" PIN (one per person, never expires) and a shared "launch" code that the first N people can redeem
+# for a fixed free term. A redeemed launch code turns into that person's own PIN (with its own paid_until), so seats, revocation, the
+# activation token and the download link work exactly as for a paid licence.
+PROMO_LIFETIME = "lifetime"
+PROMO_LAUNCH = "launch"
+_promo_lock = __import__("threading").RLock()
+
+
+def _promo_db_path() -> Path:
+    return Path(get_license_dir()) / "promos.json"
+
+
+def _load_promos() -> dict:
+    p = _promo_db_path()
+    try:
+        return json.loads(p.read_text()) if p.exists() else {}
+    except Exception:
+        return {}
+
+
+def _save_promos(db: dict) -> None:
+    p = _promo_db_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(db, indent=2))
+    try:
+        tmp.chmod(0o600)
+    except Exception:
+        pass
+    tmp.replace(p)
+
+
+def _new_promo_pin(tier: str, email: str, session_id: str, promo: str, paid_until: Optional[float]) -> str:
+    pin = record_pin(tier, email, session_id)
+    db = _load_db()
+    db[pin]["promo"] = promo
+    if paid_until is not None:
+        db[pin]["paid_until"] = paid_until
+    _save_db(db)
+    return pin
+
+
+def issue_lifetime_pin(email: str, tier: str = "solo") -> str:
+    """A free PIN for life for this person (one per email: asking again returns the same PIN)."""
+    email = email.strip().lower()
+    if not email:
+        raise ValueError("an email address is required")
+    with _promo_lock:
+        existing = find_pin_by_session_id(f"promo-{PROMO_LIFETIME}-{email}")
+        if existing:
+            return existing["pin"]
+        return _new_promo_pin(tier, email, f"promo-{PROMO_LIFETIME}-{email}", PROMO_LIFETIME, None)
+
+
+def create_launch_code(cap: int = 100, days: int = 60, tier: str = "solo", code: str = "") -> str:
+    """A shared code the first `cap` people can redeem; each gets `days` free from their own first activation."""
+    code = (code or "").strip().upper() or "LAUNCH-" + "".join(secrets.choice(_CHARS) for _ in range(6))
+    with _promo_lock:
+        db = _load_promos()
+        if code in db:
+            raise ValueError(f"launch code {code} already exists")
+        db[code] = {"kind": PROMO_LAUNCH, "cap": int(cap), "days": int(days), "tier": tier, "created_at": time.time(), "redeemed": {}}
+        _save_promos(db)
+    return code
+
+
+def is_launch_code(code: str) -> bool:
+    return code in _load_promos()
+
+
+def redeem_launch_code(code: str, machine_id: str, email: str = "", now: float = 0.0) -> tuple[str, Optional[str]]:
+    """Returns (status, pin). status: 'ok' (a personal PIN is returned; the same machine asking again gets the same one), 'full' (all spots
+    are taken) or 'unknown'. One person per machine, so one machine cannot use up the spots."""
+    now = now or time.time()
+    with _promo_lock:
+        db = _load_promos()
+        c = db.get(code)
+        if c is None:
+            return "unknown", None
+        done = c["redeemed"].get(machine_id)
+        if done:
+            return "ok", done["pin"]
+        if len(c["redeemed"]) >= int(c["cap"]):
+            return "full", None
+        pin = _new_promo_pin(c["tier"], email or f"launch-{machine_id[:8]}", f"promo-{code}-{machine_id}", PROMO_LAUNCH, now + int(c["days"]) * 86400)
+        c["redeemed"][machine_id] = {"pin": pin, "at": now, "email": email}
+        _save_promos(db)
+        return "ok", pin
+
+
+def launch_code_status(code: str) -> Optional[dict]:
+    c = _load_promos().get(code)
+    return None if c is None else {"cap": c["cap"], "days": c["days"], "redeemed": len(c["redeemed"]), "left": c["cap"] - len(c["redeemed"])}
+
+
+def launch_pin_for(code: str, machine_id: str) -> Optional[str]:
+    """The personal PIN a machine got from a launch code, if it redeemed one."""
+    done = (_load_promos().get(code) or {}).get("redeemed", {}).get(machine_id)
+    return done["pin"] if done else None

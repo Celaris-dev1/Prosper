@@ -89,6 +89,11 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
         pin = b.pin.strip().upper(); machine = b.machine_id.strip()
         if not pin or not machine:
             raise HTTPException(400, "pin and machine_id are required")
+        if pins.is_launch_code(pin):
+            status, personal = pins.redeem_launch_code(pin, machine, b.customer_name, now())
+            if status == "full":
+                raise HTTPException(403, "All of the launch spots have been taken.")
+            pin = personal
         rec = pins.lookup_pin(pin)
         if rec is None:
             raise HTTPException(404, "PIN not found")
@@ -104,7 +109,7 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
         claims = {"customer": b.customer_name or rec.get("customer_email", ""), "tier": normalise_tier(rec.get("tier")), "plan": rec.get("tier"), "seats": int(rec.get("seats") or 1),
                   "machine_id": machine, "jti": _jti(pin), "iat": t, "exp": t + TOKEN_DAYS * 86400}
         token = jwt.encode(claims, key, algorithm="RS256")
-        return {"token": token, "tier": claims["tier"], "plan": claims["plan"], "customer": claims["customer"], "expires": claims["exp"], **({"content_key": content_key_b64} if content_key_b64 else {})}
+        return {"token": token, "tier": claims["tier"], "plan": claims["plan"], "customer": claims["customer"], "expires": claims["exp"], "pin": pin, **({"content_key": content_key_b64} if content_key_b64 else {})}
 
     @app.post("/verify")
     def verify(b: _Verify):
@@ -128,7 +133,10 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
 
     @app.post("/deactivate")
     def deactivate(b: _Deactivate):
-        return {"freed": pins.remove_machine(b.pin.strip().upper(), b.machine_id.strip())}
+        pin, machine = b.pin.strip().upper(), b.machine_id.strip()
+        if pins.is_launch_code(pin):
+            pin = pins.launch_pin_for(pin, machine) or pin
+        return {"freed": pins.remove_machine(pin, machine)}
 
     # ---- private download: PIN -> short-lived signed link -> a copy stamped with this customer's mark
     release_dir = Path(os.getenv("PROSPER_RELEASE_DIR", "")) if os.getenv("PROSPER_RELEASE_DIR") else None
