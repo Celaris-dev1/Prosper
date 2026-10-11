@@ -43,3 +43,27 @@ def test_a_paid_pin_activates_and_verifies(client):
 def test_public_key_is_served_and_matches_the_signing_key(client):
     r = client.get("/public-key.pem")
     assert r.status_code == 200 and r.text.startswith("-----BEGIN PUBLIC KEY-----")
+
+
+def test_owner_is_emailed_when_a_pin_is_used(client, monkeypatch):
+    import time
+    from core import emailer, pin_generator as pins
+    sent = []
+    monkeypatch.setattr(emailer, "send_owner_notice", lambda subject, body: sent.append((subject, body)))
+    pin = pins.record_pin(tier="solo", customer_email="buyer@example.com", stripe_session_id="t2")
+    assert client.post("/activate", json={"pin": pin, "machine_id": "machine-abcdef123", "customer_name": ""}).status_code == 200
+    for _ in range(40):
+        if sent:
+            break
+        time.sleep(0.05)
+    assert sent and "buyer@example.com" in sent[0][0]
+    assert pin not in sent[0][1]                                  # the full PIN is never put in an email
+    assert "machine-" in sent[0][1] and "machine-abcdef123" not in sent[0][1]
+
+
+def test_a_failed_owner_email_does_not_break_activation(client, monkeypatch):
+    from core import emailer, pin_generator as pins
+    monkeypatch.setattr(emailer, "send_email", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("smtp down")))
+    monkeypatch.setenv("PROSPER_OWNER_EMAIL", "me@example.com")
+    pin = pins.record_pin(tier="solo", customer_email="x@y.co", stripe_session_id="t3")
+    assert client.post("/activate", json={"pin": pin, "machine_id": "m9", "customer_name": ""}).status_code == 200

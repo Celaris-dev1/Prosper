@@ -284,6 +284,20 @@ def send_pin_email(to: str, pin: str, tier: str, seats: int) -> Optional[str]:
         return None
 
 
+def send_owner_notice(subject: str, body: str) -> Optional[str]:
+    """Tell the owner something happened (a PIN was used, a build was downloaded). Goes to PROSPER_OWNER_EMAIL; never raises."""
+    to = os.getenv("PROSPER_OWNER_EMAIL", "")
+    if not to:
+        print(f"⚠️  PROSPER_OWNER_EMAIL not set; owner notice not sent: {subject}")
+        return None
+    try:
+        esc = body.replace("&", "&amp;").replace("<", "&lt;")
+        return send_email(to, subject, "<pre style='font:14px/1.5 monospace'>" + esc + "</pre>", body)
+    except Exception as e:                                                       # a failing mail provider must never break the customer's request
+        print(f"⚠️  owner notice failed ({e}): {subject}")
+        return None
+
+
 def send_subscription_event_email(
     to: str,
     subject: str,

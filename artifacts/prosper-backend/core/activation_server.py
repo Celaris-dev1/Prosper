@@ -20,6 +20,7 @@ import hmac
 import json
 import os
 import secrets
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -32,6 +33,18 @@ from core import pin_generator as pins
 from core.license_verifier import normalise_tier
 
 TOKEN_DAYS = int(os.getenv("PROSPER_LICENSE_DAYS", "366"))
+
+
+def _tell_owner(subject: str, body: str) -> None:
+    """Email the owner without making the customer wait for the mail provider."""
+    def run():
+        from core import emailer
+        emailer.send_owner_notice(subject, body)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _mask(pin: str) -> str:
+    return pin[:4] + "-****-" + pin[-4:] if len(pin) >= 9 else "****"
 
 
 class _Activate(BaseModel):
@@ -110,6 +123,8 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
         claims = {"customer": b.customer_name or rec.get("customer_email", ""), "tier": normalise_tier(rec.get("tier")), "plan": rec.get("tier"), "seats": int(rec.get("seats") or 1),
                   "machine_id": machine, "jti": _jti(pin), "iat": t, "exp": t + TOKEN_DAYS * 86400}
         token = jwt.encode(claims, key, algorithm="RS256")
+        _tell_owner(f"Prosper activated: {rec.get('customer_email') or b.customer_name or _mask(pin)}",
+                    f"A PIN was just used to activate Prosper.\n\nCustomer : {rec.get('customer_email') or b.customer_name or '(unknown)'}\nPlan     : {rec.get('tier')} ({claims['seats']} seat(s))\nPIN      : {_mask(pin)}\nMachine  : {machine[:8]}…\nTime     : {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}")
         return {"token": token, "tier": claims["tier"], "plan": claims["plan"], "customer": claims["customer"], "expires": claims["exp"], "pin": pin, **({"content_key": content_key_b64} if content_key_b64 else {})}
 
     @app.post("/verify")
@@ -298,6 +313,8 @@ def create_app(private_pem: Optional[bytes] = None, now=time.time) -> FastAPI:
         out = cache / f"{_jti(pin)}-{int(f.stat().st_mtime)}-{f.name}"
         if not out.is_file():
             stamp_zip(f, out, rec.get("customer_email") or pin, release_dir / "watermarks.jsonl")
+        _tell_owner(f"Prosper downloaded: {rec.get('customer_email') or _mask(pin)}",
+                    f"A licensed build was just downloaded.\n\nCustomer : {rec.get('customer_email') or '(unknown)'}\nPIN      : {_mask(pin)}\nPlatform : {payload['pf']}\nFile     : {f.name}\nTime     : {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime())}")
         return FileResponse(out, media_type="application/zip", filename=f.name)
 
     return app
