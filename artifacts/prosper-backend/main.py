@@ -108,6 +108,7 @@ from routes.credentials import router as credentials_router  # 3.06
 from routes.payments   import router as payments_router      # 3.07
 from routes.bank_payments import router as bank_payments_router  # 3.10
 from routes.paystack_payments import router as paystack_payments_router  # 3.11
+from routes.buy_page import router as buy_page_router  # 3.12
 from routes.payments_admin import router as payments_admin_router  # 3.09
 
 # ── V29 new routes ──────────────────────────────────────────────────
@@ -475,6 +476,7 @@ app.include_router(activation_router, prefix="/activation", tags=["3.03. Licensi
 app.include_router(credentials_router,                       tags=["3.06. Credentials"])  # /settings/credentials
 app.include_router(payments_router,                           tags=["3.07. Payments"])     # /payments/...
 app.include_router(paystack_payments_router)                                                 # /payments/paystack/... (3.11)
+app.include_router(buy_page_router)                                                          # /buy (3.12)
 app.include_router(bank_payments_router)                                                    # /payments/bank/... (3.10)
 
 # ── V29 new routers ──────────────────────────────────────────────────

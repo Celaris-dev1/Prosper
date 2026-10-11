@@ -22,3 +22,11 @@ then issues (or extends) the PIN with a paid term, exactly like a bank-transfer 
 `GET /payments/paystack/info` shows whether it is configured and the naira price of every plan.
 
 The test suite hits Paystack's real test API only when `PAYSTACK_LIVE_TEST_KEY` is set to a `sk_test_` key.
+
+## The buy page
+
+`GET /buy` on the payments server is the page customers use: plan, monthly or yearly, email, then card (Paystack) or bank transfer (USD).
+It shows only the options that are set up (`/payments/paystack/info` and `/payments/bank/info`), and it holds no account details itself.
+For bank transfer set `BANK_ACCOUNT_HOLDER`, `BANK_ACCOUNT_NUMBER`, `BANK_ACCOUNT_TYPE`, `BANK_ROUTING` and `BANK_NAME` on the server, and
+`IMAP_USER` / `IMAP_PASSWORD` for the mailbox that receives the bank's "money received" emails. Until the first real alert has been seen, check
+`GET /payments/bank/orders` and approve any unmatched deposit with `POST /payments/bank/orders/<id>/confirm`.
