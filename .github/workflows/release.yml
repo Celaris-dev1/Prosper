@@ -1,7 +1,8 @@
 # Customer release: compile Prosper into native code, encrypt the template library, smoke-test it, and keep the zip as a build artifact.
 # A compiled build only runs on the OS, CPU and Python minor version it was built with, so each system is its own job.
 # Nothing here publishes anything: download the artifact, then put the zips in the release folder of the activation service (Docs/RELEASE-BUILD.md).
-# Needs one repository secret: PROSPER_CONTENT_KEY_B64 (the owner's 32-byte template key, base64). Never print it, never commit it.
+# Needs one repository secret for a real release: PROSPER_CONTENT_KEY_B64 (the owner's 32-byte template key, base64). Never print it, never commit it.
+# Without it the workflow still runs, with a throwaway key, to test the build on Windows and Linux; that output must not be shipped.
 name: release
 
 on:
@@ -50,10 +51,15 @@ jobs:
         env:
           KEY_B64: ${{ secrets.PROSPER_CONTENT_KEY_B64 }}
         run: |
-          import base64, os, pathlib
-          raw = base64.b64decode(os.environ["KEY_B64"])
-          assert len(raw) == 32, "PROSPER_CONTENT_KEY_B64 must decode to 32 bytes"
+          import base64, os, pathlib, secrets
           p = pathlib.Path(os.environ["RUNNER_TEMP"]) / "content_key.bin"
+          if os.environ.get("KEY_B64"):
+              raw = base64.b64decode(os.environ["KEY_B64"])
+              assert len(raw) == 32, "PROSPER_CONTENT_KEY_B64 must decode to 32 bytes"
+              print("using the repository's template key")
+          else:
+              raw = secrets.token_bytes(32)
+              print("::warning::PROSPER_CONTENT_KEY_B64 is not set: this is a TEST build with a throwaway template key. Do not ship it.")
           p.write_bytes(raw)
           with open(os.environ["GITHUB_ENV"], "a") as f:
               f.write(f"PROSPER_CONTENT_KEY_PATH={p}\n")
