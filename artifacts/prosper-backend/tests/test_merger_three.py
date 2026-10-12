@@ -182,3 +182,16 @@ def test_generated_page_sets_a_readable_text_colour():
     from core import game_system_merger as m
     src = inspect.getsource(m)
     assert src.count("color:#e8ecf5") >= 3 and "overflow:hidden}" not in src.replace("overflow:hidden;color", "")
+
+
+def test_nested_start_is_not_an_entry_and_is_diagnosed():
+    from core import game_system_merger as m
+    nested = ('import * as THREE from "three";\nfunction bootstrap(s) {\n  function start() { loop(); }\n  return { start };\n}\n'
+              'function runSmokeTest() { return bootstrap({}); }\nexport { runSmokeTest };\n')
+    assert m._threejs_autostart_name(nested) is None          # was "start": an out-of-scope call that threw silently
+    why = m.threejs_boot_diagnosis(nested)
+    assert "never starts" in why and "start()" in why and "startGame" in why
+    top = 'import * as THREE from "three";\nconst r = new THREE.WebGLRenderer();\nexport function startGame() { return r; }\n'
+    assert m._threejs_autostart_name(top) == "startGame" and m.threejs_boot_diagnosis(top) == ""
+    booted = top + "startGame();\n"
+    assert m.threejs_boot_diagnosis(booted) == ""

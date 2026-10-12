@@ -2837,6 +2837,16 @@ class ConductorService:
         out = {"project_id": pid, "platform": platform, "verdict": self._WEB3D_VERDICTS.get(v, "error"),
                "gate_verdict": v, "detail": r.get("detail", ""), "console_errors": r.get("console_errors"),
                "frames": r.get("frames"), "probe": r.get("probe"), "shots": r.get("shots"), "visual": vis or None}
+        if v in ("no-state", "no-canvas", "no-start"):
+            # the bundle may simply never start the game (a nested start(), only test helpers run): say so, with the fix
+            try:
+                from core.game_system_merger import threejs_boot_diagnosis
+                _mj = units_dir / "main.js"
+                _why = threejs_boot_diagnosis(_mj.read_text(encoding="utf-8", errors="replace")) if _mj.is_file() else ""
+                if _why:
+                    out["detail"] = (_why + " | " + (out.get("detail") or ""))[:1800]
+            except Exception as _bd_e:
+                print(f"[conductor] boot diagnosis skipped: {_bd_e}")
         if v != "playable":
             # The type checker is evidence, not a gate: types are stripped at bundle time, so a call to a
             # method the class never had only fails at runtime. On a failure it names the exact member and

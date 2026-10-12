@@ -968,9 +968,12 @@ def _threejs_autostart_name(code: str) -> "str | None":
         "from \"three\"" in code or "from 'three'" in code
         or "new THREE" in code or "THREE2" in code
     )
+    # TOP-LEVEL only: a `function start()` nested inside another function (bootstrap(), createGame()) is not in scope at the end of the
+    # bundle, so a call appended there throws ReferenceError, which the try/catch swallows: the game never starts and nothing says why
+    # (Harbour Heist 3D h01, 2026-10-12).
     _exposes_start = re.search(
-        r"\b(?:function|const|let|var)\s+(startGame|start|initGame|boot)\s*[=(]",
-        code,
+        r"^(?:export\s+)?(?:async\s+)?(?:function|const|let|var)\s+(startGame|start|initGame|boot)\s*[=(]",
+        code, re.M,
     ) or re.search(
         r"export\s*\{[^}]*(startGame|initGame|boot)[^}]*\}", code
     )
@@ -990,6 +993,28 @@ def _threejs_autostart_name(code: str) -> "str | None":
     if _has_three and _exposes_start and not _calls_start:
         return _exposes_start.group(1)
     return None
+
+
+def threejs_boot_diagnosis(code: str) -> str:
+    """Why a three.js bundle that builds fine never starts, in words the regen can act on. '' when nothing is wrong or it is not three.js."""
+    if not ("from \"three\"" in code or "from 'three'" in code or "THREE" in code):
+        return ""
+    if _threejs_autostart_name(code):
+        return ""                                   # the merger will call the entry itself
+    nested = sorted(set(re.findall(r"^[ \t]+(?:async\s+)?function\s+(startGame|start|initGame|boot)\s*\(", code, re.M)))
+    top_call = re.search(r"^(?:await\s+)?(?:window\.)?(?:startGame|initGame|boot|start|main|run|init)\s*\(", code, re.M)
+    makes_renderer = "WebGLRenderer" in code
+    if top_call and makes_renderer:
+        return ""
+    why = ["BOOT: this bundle builds the game's parts but never starts them: no top-level call to a game entry runs when the page loads."]
+    if nested:
+        why.append(f"`{nested[0]}()` exists only INSIDE another function, so nothing outside can reach it.")
+    if not makes_renderer:
+        why.append("No WebGLRenderer is ever created at load time; only test helpers (smoke tests, checklists) run.")
+    why.append("Fix integration_pass: add `export function startGame()` that creates the renderer, scene, camera and every unit's system, "
+               "wires them, shows the title screen and starts the loop, and call `startGame();` at the END of src/integration/main.ts. "
+               "Exporting checks (runChecklist, runSmokeTest, simulatePlaythrough) is not a boot.")
+    return " ".join(why)
 
 
 def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) -> FileTree:
