@@ -27,7 +27,9 @@ const EPS = 0.05;
   const lines = [];
   // "Failed to load resource: 404" names nothing on its own; append the file so a missing favicon (benign) can be told from a missing asset
   page.on('console', (m) => lines.push(m.type() + ': ' + m.text() + (/^Failed to load resource/.test(m.text()) && m.location() && m.location().url ? ' ' + m.location().url : '')));
-  page.on('pageerror', (e) => lines.push('error: PAGEERROR ' + e.message));
+  // the first stack frames ride on the same line: the pipeline maps `main.js:LINE:COL` back to the unit that threw (without them it
+  // fell back to the type checker's owner and regenerated the wrong unit: Harbour Heist h01, updateLighting called with one argument)
+  page.on('pageerror', (e) => lines.push('error: PAGEERROR ' + e.message + ((e.stack || '').split('\n').slice(1, 6).map((l) => ' | ' + l.trim()).join(''))));
   const analyzer = await browser.newPage();
   const colours = async (buf) => analyzer.evaluate(async (b64) => {
     const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();

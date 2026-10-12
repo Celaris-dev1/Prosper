@@ -195,3 +195,14 @@ def test_nested_start_is_not_an_entry_and_is_diagnosed():
     assert m._threejs_autostart_name(top) == "startGame" and m.threejs_boot_diagnosis(top) == ""
     booted = top + "startGame();\n"
     assert m.threejs_boot_diagnosis(booted) == ""
+
+
+def test_play_failure_is_attributed_from_the_flat_three_probe_stack(tmp_path):
+    """verify-3d.cjs puts the first stack frames on the PAGEERROR line; the top frame names the unit that threw."""
+    from conductor.service import ConductorService as S
+    bundle = ["// ../../tmp/tmpx/detection_system/src/a.ts", "function a() {}", "// ../../tmp/tmpx/harbour_world/src/world/lighting.ts",
+              "function updateLighting(rig) {", "  rig.ambient.intensity = 1;", "}"]
+    (tmp_path / "main.js").write_text("\n".join(bundle))
+    err = ("PAGEERROR Cannot set properties of undefined (setting 'intensity') | at updateLighting (http://h/main.js:5:25) "
+           "| at startGame (http://h/main.js:2:3)")
+    assert S._attribute_play_failure_to_unit(None, tmp_path, [err], {"harbour_world", "detection_system"}) == "harbour_world"
