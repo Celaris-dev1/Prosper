@@ -1099,6 +1099,9 @@ class ConductorService:
                         _idetail = "\n".join(f"[{u}] {x}" for u, ms in _imp_fail.items() for x in ms[:8])[:2400]
                         print(f"[conductor] ❌ three.js import contract: {dict((u, len(m)) for u, m in _imp_fail.items())}")
                         for _u, _ms in _imp_fail.items():
+                            for _m in _ms[:8]:
+                                print(f"[conductor]    ↳ [{_u}] {_m[:240]}")
+                        for _u, _ms in _imp_fail.items():
                             self.store.append_event(BuildEvent(
                                 project_id=plan.spec.id, unit_id=_u, kind="unit.wiring",
                                 payload={"verdict": "IMPORT_CONTRACT", "files": [m.split(":")[0] for m in _ms[:8]],
