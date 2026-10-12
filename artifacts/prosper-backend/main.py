@@ -98,6 +98,7 @@ from routes.qa          import router as qa_router
 from routes.design      import router as design_router
 from routes.learn       import router as learn_router
 from routes.skills      import router as skills_router
+from routes.user_packs  import router as user_packs_router
 from routes.files       import router as files_router
 from routes.terminal    import router as terminal_router
 from routes.settings    import router as settings_router
@@ -467,6 +468,7 @@ app.include_router(qa_router,      prefix="/qa",      tags=["20. QA"])
 app.include_router(design_router,  prefix="/design",  tags=["21. Design"])
 app.include_router(learn_router,   prefix="/learn",   tags=["22. Learning"])
 app.include_router(skills_router,  prefix="/skills",  tags=["23. Skill Registry"])
+app.include_router(user_packs_router, prefix="/user-packs", tags=["23.1. Your packs"])
 app.include_router(files_router,   prefix="/files",   tags=["Files"])
 app.include_router(terminal_router, prefix="/terminal", tags=["Terminal"])
 app.include_router(settings_router, prefix="/user/settings", tags=["Settings"])

@@ -7,6 +7,7 @@ Where packs live (each directory holding a ``pack.json``):
     data/skills/templates/<slot>/            installed + build-crystallized templates
     conductor/addons/<family>/<id>/          Phaser add-ons;   conductor/addons/runtime/  the add-on host
     packs/<kind>/<name>/                     Celaris-derived and external packs (services, engine modules, assets)
+    <user_packs>/<kind>/<slug>/              packs the user uploaded (conductor/packs/user_packs.py)
 """
 from __future__ import annotations
 
@@ -50,7 +51,7 @@ class Entry:
     manifest: Dict[str, Any]
     dir: Path                       # where pack.json lives
     content: Path                   # the tree that is hashed / shipped
-    origin: str                     # seed | installed | addon | packs
+    origin: str                     # seed | installed | addon | packs | user
     problems: List[str] = field(default_factory=list)
 
     @property
@@ -204,6 +205,18 @@ def _scan_roots() -> Iterable[tuple]:
             for d in sorted(pk.iterdir()):
                 if (d / mf.MANIFEST).is_file():
                     yield d, Path(src), "source", None
+    try:
+        from . import user_packs
+        ur = user_packs.user_root()
+    except Exception:
+        ur = None
+    if ur is not None and ur.is_dir():                       # packs the user uploaded: <user_packs>/<kind>/<slug>/pack.json
+        for kind in sorted(ur.iterdir()):
+            if not kind.is_dir():
+                continue
+            for d in sorted(kind.iterdir()):
+                if not d.name.startswith(".") and (d / mf.MANIFEST).is_file():
+                    yield d, d, "user", None
     if PACKS.is_dir():
         for kind in sorted(PACKS.iterdir()):
             if not kind.is_dir():

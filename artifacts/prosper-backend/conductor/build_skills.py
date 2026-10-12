@@ -434,7 +434,7 @@ def _read(p: Path, limit: int) -> str:
         return ""
 
 
-def build_skill_context(unit: Any, plan: Any, *, budget: int = 14000) -> str:
+def _template_skill_context(unit: Any, plan: Any, *, budget: int = 14000) -> str:
     """Prompt block with the matching template's proven files for this unit."""
     try:
         skill = find_build_skill(unit.platform or plan.spec.platform,
@@ -625,3 +625,21 @@ def template_scene_overrides(plan: Any, generated: list, loaded_keys: set) -> di
     except Exception as e:
         print(f"[skills] template scene overrides skipped: {e}")
     return out
+
+
+def build_skill_context(unit: Any, plan: Any, *, budget: int = 14000) -> str:
+    """The matching template's proven files for this unit, then reference packs from the whole catalogue (built-in and user-added) that
+    resemble the unit. Each half is optional and best-effort: neither may fail a build."""
+    main = _template_skill_context(unit, plan, budget=budget)
+    extra = ""
+    try:
+        from conductor.packs import reference_index
+        if reference_index.enabled():
+            skip = []
+            sk = find_build_skill(unit.platform or plan.spec.platform, unit.genre or plan.spec.genre or "", plan_scale(plan))
+            if sk is not None:
+                skip.append(f"{sk.platform}.{sk.genre}.{normalize_scale(sk.scale)}")
+            extra = reference_index.reference_block(unit, plan, exclude_ids=skip)
+    except Exception as e:
+        print(f"[skills] reference packs skipped for {getattr(unit, 'id', '?')}: {e}")
+    return main + extra
