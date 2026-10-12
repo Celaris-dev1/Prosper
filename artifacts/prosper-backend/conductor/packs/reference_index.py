@@ -132,6 +132,18 @@ def reset_cache() -> None:
         _CACHE["docs"] = []
 
 
+def _user_off(pool: List[Doc]) -> set:
+    """User packs the settings turned off (all of them, or one by one)."""
+    if not any(d.user for d in pool):
+        return set()
+    try:
+        from . import user_packs
+        st = user_packs.get_settings()
+    except Exception:
+        return set()
+    return {d.id for d in pool if d.user and (not st["use_in_builds"] or d.id in st["disabled"])}
+
+
 def _engine_ok(doc_engine: str, want: str) -> bool:
     return not want or want == "any" or doc_engine in ("any", want)
 
@@ -140,7 +152,7 @@ def search(query: str, *, engine: str = "", k: int = 4, kinds: Optional[Sequence
            pool: Optional[List[Doc]] = None, min_score: float = 2.0) -> List[Tuple[float, Doc]]:
     """BM25-style keyword ranking of packs against the query. A pack of another engine never matches."""
     pool = docs() if pool is None else pool
-    skip = set(exclude_ids)
+    skip = set(exclude_ids) | _user_off(pool)
     cand = [d for d in pool if d.id not in skip and _engine_ok(d.engine, engine) and (not kinds or d.kind in kinds)]
     q = Counter(tokens(query))
     if not q or not cand:

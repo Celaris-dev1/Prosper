@@ -24,7 +24,18 @@ _SKIP = shutil.ignore_patterns("node_modules", "__pycache__", ".git")
 
 
 def enabled() -> bool:
-    return os.getenv("PROSPER_TEMPLATE_FIRST", "0") == "1"
+    if os.getenv("PROSPER_TEMPLATE_FIRST", "") in ("0", "1"):
+        return os.getenv("PROSPER_TEMPLATE_FIRST") == "1"
+    return _has_user_start()
+
+
+def _has_user_start() -> bool:
+    """Off by default, except that a user who turned a template of their own on as a starting point has asked for it."""
+    try:
+        from conductor.packs import user_packs
+        return bool(user_packs.start_templates("phaser") or user_packs.start_templates("threejs"))
+    except Exception:
+        return False
 
 
 def _engine(platform: str) -> Optional[str]:
@@ -92,6 +103,31 @@ def match_seed(platform: str, genre: str, text: str, scale: str = "small") -> Op
         return None
     order = [scale] + [s for s in ("small", "medium", "large") if s != scale]
     return next((by_genre[g][s] for s in order if s in by_genre[g]), None)
+
+
+def _user_seed(platform: str, genre: str, text: str) -> Optional[Path]:
+    """A user template whose name, tags or summary clearly match the brief (at least two shared words, or the whole name)."""
+    eng = _engine(platform)
+    if not eng:
+        return None
+    try:
+        from conductor.packs import user_packs, reference_index as ri
+        cands = user_packs.start_templates(eng)
+    except Exception:
+        return None
+    want = set(ri.tokens(f"{genre} {text}"))
+    best, best_score = None, 0
+    for c in cands:
+        name = set(ri.tokens(c["name"] or ""))
+        own = name | set(ri.tokens(" ".join(c["tags"]))) | set(ri.tokens(c["summary"] or ""))
+        score = len(want & own) + 2 * bool(name and name <= want)
+        if score >= 2 and score > best_score:
+            best, best_score = c["path"], score
+    return best
+
+
+def _content(seed: Path) -> Path:
+    return seed / "units" if (seed / "units").is_dir() else seed
 
 
 def knobs(seed: Path) -> List[Dict[str, Any]]:
@@ -208,7 +244,7 @@ def materialize(seed: Path, project_dir: Path, title: str, brief: str, ask=None)
     units = project_dir / "units"
     if units.exists():
         shutil.rmtree(units)
-    shutil.copytree(seed / "units", units, ignore=_SKIP)
+    shutil.copytree(_content(seed), units, ignore=shutil.ignore_patterns("node_modules", "__pycache__", ".git", "pack.json"))
     values = fill_knobs(seed, title, brief, ask=ask)
     write_config(units, values)       # a 3D "theme" rides in config.json; the shared runtime's Look.js reads it
     return units, values
@@ -226,11 +262,11 @@ def gate(units: Path, platform: str, family: str, pid: str) -> Dict[str, Any]:
 def build(spec: Any, workspace: Path, store: Any = None, ask=None, gate_fn=None) -> Optional[Dict[str, Any]]:
     """Build `spec` from a template. Returns the play verdict when it passed, else None (caller falls back)."""
     text = f"{spec.title}  {getattr(spec, 'one_liner', '') or ''} {spec.description}"
-    seed = match_seed(spec.platform or "", spec.genre or "", text)
+    seed = _user_seed(spec.platform or "", spec.genre or "", text) or match_seed(spec.platform or "", spec.genre or "", text)
     if not seed:
         return None
     eng = _engine(spec.platform or "")
-    fam = seed.name.split("__")[1]
+    fam = seed.name.split("__")[1] if seed.name.count("__") >= 2 else (spec.genre or "user")
     pdir = Path(workspace) / "projects" / spec.id
     print(f"[template-first] {spec.id}: building from {seed.name}")
     _event(store, spec.id, "build.started", {"title": spec.title, "unit_count": 0, "template": seed.name})

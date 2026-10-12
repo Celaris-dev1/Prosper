@@ -4,12 +4,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Package, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 
-type UserPack = { id: string; name: string; kind: string; engine: string; summary: string; tags: string[]; files: number; bytes: number; license: string[] };
+type UserPack = { id: string; name: string; kind: string; engine: string; summary: string; tags: string[]; files: number; bytes: number; license: string[]; enabled?: boolean; start?: boolean };
 
 const KIND_HELP: Record<string, string> = {
   template: "A whole small game or a game system. Prosper reads it when a part of your game does a similar job.",
@@ -23,6 +24,8 @@ const prettySize = (b: number) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB
 export function PacksPage() {
   const [packs, setPacks] = useState<UserPack[]>([]);
   const [limits, setLimits] = useState<{ max_zip_mb?: number; max_files?: number }>({});
+  const [useIn, setUseIn] = useState(true);
+  const [startFrom, setStartFrom] = useState(true);
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
   const [kind, setKind] = useState("template");
@@ -38,6 +41,8 @@ export function PacksPage() {
       const res = await prosperFetch("/user-packs");
       setPacks(res?.packs || []);
       setLimits(res?.limits || {});
+      setUseIn(res?.settings?.use_in_builds !== false);
+      setStartFrom(res?.settings?.start_from_templates !== false);
     } catch (e) {}
   };
   useEffect(() => { load(); }, []);
@@ -66,6 +71,16 @@ export function PacksPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const saveSetting = async (body: Record<string, boolean>) => {
+    try { await prosperFetch("/user-packs/settings", { method: "PUT", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }); } catch (e) {}
+    load();
+  };
+
+  const patch = async (id: string, body: Record<string, boolean>) => {
+    try { await prosperFetch(`/user-packs/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }); } catch (e) {}
+    load();
   };
 
   const remove = async (id: string) => {
@@ -145,6 +160,20 @@ export function PacksPage() {
       </div>
 
       <div className="flex w-full flex-col gap-3 lg:w-3/5">
+        <Card>
+          <CardContent className="space-y-3 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div><div className="text-sm font-medium">Use my packs when building</div>
+                <p className="text-xs text-muted-foreground">Prosper looks at them as examples while it builds. Off means it ignores all of them.</p></div>
+              <Switch checked={useIn} onCheckedChange={(v) => saveSetting({ use_in_builds: v })} />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <div><div className="text-sm font-medium">Start from my templates</div>
+                <p className="text-xs text-muted-foreground">When a game idea matches one of your templates, Prosper starts from it instead of from scratch. It is checked by a play test first and Prosper falls back to a normal build if it fails.</p></div>
+              <Switch checked={startFrom} disabled={!useIn} onCheckedChange={(v) => saveSetting({ start_from_templates: v })} />
+            </div>
+          </CardContent>
+        </Card>
         <div className="flex items-center gap-2 text-sm font-semibold"><Package className="h-4 w-4" /> Your packs ({packs.length})</div>
         {packs.length === 0 && (
           <Card><CardContent className="p-6 text-sm text-muted-foreground">Nothing added yet. Packs you add show up here and are used on your next build.</CardContent></Card>
@@ -163,6 +192,12 @@ export function PacksPage() {
                   {p.files} files · {prettySize(p.bytes)} · {p.license?.length ? p.license.join(", ") : "no licence declared"}
                   {p.tags?.length ? ` · ${p.tags.join(", ")}` : ""}
                 </p>
+              </div>
+              <div className="flex shrink-0 flex-col items-end gap-2 text-xs">
+                <label className="flex items-center gap-2">Use <Switch checked={p.enabled !== false} onCheckedChange={(v) => patch(p.id, { enabled: v })} /></label>
+                {p.kind === "template" && (
+                  <label className="flex items-center gap-2">Start from <Switch checked={p.start !== false} onCheckedChange={(v) => patch(p.id, { start: v })} /></label>
+                )}
               </div>
               <Button size="icon" variant="ghost" aria-label={`Remove ${p.name}`} onClick={() => remove(p.id)}><Trash2 className="h-4 w-4" /></Button>
             </CardContent>

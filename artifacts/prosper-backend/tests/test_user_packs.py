@@ -120,3 +120,67 @@ def test_routes():
     assert bad.status_code == 422
     assert c.delete("/user-packs/user.via-api").status_code == 200
     assert c.delete("/user-packs/user.via-api").status_code == 404
+
+
+GAME = {"index.html": "<html><body><canvas id=c></canvas><script src=main.js></script></body></html>", "main.js": "// card matching game\n"}
+
+
+def _add_game(name="Card Match Pro", tags=("card", "matching")):
+    r = user_packs.import_archive(_zip(GAME), name=name, kind="template", engine="phaser", summary="memory card matching game", tags=list(tags))
+    assert r["ok"], r
+    return r["id"]
+
+
+def test_user_template_is_a_start_candidate_and_toggles():
+    pid = _add_game()
+    assert [c["id"] for c in user_packs.start_templates("phaser")] == [pid]
+    assert user_packs.start_templates("threejs") == []
+    user_packs.set_pack(pid, start=False)
+    assert user_packs.start_templates("phaser") == []
+    user_packs.set_pack(pid, start=True)
+    user_packs.set_settings(start_from_templates=False)
+    assert user_packs.start_templates("phaser") == []
+    user_packs.set_settings(start_from_templates=True, use_in_builds=False)
+    assert user_packs.start_templates("phaser") == []
+    assert not user_packs.is_active(pid)
+
+
+def test_template_first_picks_user_template_and_copies_it(tmp_path, monkeypatch):
+    from conductor import template_build as tb
+    monkeypatch.delenv("PROSPER_TEMPLATE_FIRST", raising=False)
+    assert not tb.enabled()
+    pid = _add_game()
+    assert tb.enabled()                                      # a user template switched on is a request for template-first
+    seed = tb._user_seed("phaser+js", "puzzle", "Card Match Pro  a memory card matching game with flipping")
+    assert seed and seed.name == "card-match-pro"
+    assert tb._user_seed("phaser+js", "racing", "Neon Racer  a car game") is None
+    units, _ = tb.materialize(seed, tmp_path / "proj", "Card Match", "x", ask=lambda s, p: {})
+    assert (units / "index.html").is_file() and not (units / "pack.json").exists()
+    monkeypatch.setenv("PROSPER_TEMPLATE_FIRST", "0")
+    assert not tb.enabled()
+
+
+def test_disabled_user_pack_is_not_a_reference():
+    pid = _add_game()
+    unit = SimpleNamespace(id="card_match", name="card matching", summary="memory card matching", platform="phaser", genre="puzzle")
+    plan = SimpleNamespace(spec=SimpleNamespace(title="Memory", genre="puzzle", description="card matching", platform="phaser"))
+    assert pid in [d.id for _, d in ri.search("card matching memory", engine="phaser")]
+    user_packs.set_pack(pid, enabled=False)
+    assert pid not in [d.id for _, d in ri.search("card matching memory", engine="phaser")]
+    user_packs.set_pack(pid, enabled=True)
+    user_packs.set_settings(use_in_builds=False)
+    assert pid not in [d.id for _, d in ri.search("card matching memory", engine="phaser")]
+
+
+def test_settings_routes():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from routes import user_packs as routes
+    app = FastAPI(); app.include_router(routes.router, prefix="/user-packs")
+    c = TestClient(app)
+    pid = _add_game()
+    assert c.put("/user-packs/settings", json={"start_from_templates": False}).json()["start_from_templates"] is False
+    assert c.patch(f"/user-packs/{pid}", json={"enabled": False}).status_code == 200
+    p = c.get("/user-packs").json()["packs"][0]
+    assert p["enabled"] is False and "knobs" not in p
+    assert c.patch("/user-packs/user.nope", json={"enabled": True}).status_code == 404

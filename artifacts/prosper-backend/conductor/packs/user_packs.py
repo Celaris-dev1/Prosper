@@ -212,6 +212,80 @@ def import_archive(data: bytes, *, name: str = "", kind: str = "", engine: str =
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ── settings: what Prosper may use ───────────────────────────────────────
+
+def _settings_path() -> Path:
+    return user_root() / "settings.json"
+
+
+def get_settings() -> Dict[str, Any]:
+    """{"use_in_builds": bool, "start_from_templates": bool, "disabled": [ids], "start_off": [ids]}.
+    use_in_builds: user packs are shown to builds as references. start_from_templates: a user template that fits the brief may be
+    the starting point of a template-first build. disabled / start_off turn one pack off for either use."""
+    out: Dict[str, Any] = {"use_in_builds": True, "start_from_templates": True, "disabled": [], "start_off": []}
+    try:
+        out.update(json.loads(_settings_path().read_text()))
+    except (OSError, ValueError):
+        pass
+    if os.getenv("PROSPER_USER_PACKS", "") == "0":
+        out["use_in_builds"] = False
+    return out
+
+
+def set_settings(**changes: Any) -> Dict[str, Any]:
+    cur = get_settings()
+    for k in ("use_in_builds", "start_from_templates"):
+        if k in changes and changes[k] is not None:
+            cur[k] = bool(changes[k])
+    for k in ("disabled", "start_off"):
+        if k in changes and changes[k] is not None:
+            cur[k] = sorted({str(x) for x in changes[k]})
+    _settings_path().parent.mkdir(parents=True, exist_ok=True)
+    _settings_path().write_text(json.dumps({k: cur[k] for k in ("use_in_builds", "start_from_templates", "disabled", "start_off")}, indent=2))
+    try:
+        from . import reference_index
+        reference_index.reset_cache()
+    except Exception:
+        pass
+    return get_settings()
+
+
+def set_pack(pack_id: str, *, enabled: Optional[bool] = None, start: Optional[bool] = None) -> bool:
+    """Turn one pack on or off for references (enabled) and for being a build's starting point (start)."""
+    if not any(p["id"] == pack_id for p in listing()):
+        return False
+    cur = get_settings()
+    dis, off = set(cur["disabled"]), set(cur["start_off"])
+    if enabled is not None:
+        (dis.discard if enabled else dis.add)(pack_id)
+    if start is not None:
+        (off.discard if start else off.add)(pack_id)
+    set_settings(disabled=dis, start_off=off)
+    return True
+
+
+def is_active(pack_id: str) -> bool:
+    st = get_settings()
+    return st["use_in_builds"] and pack_id not in st["disabled"]
+
+
+def start_templates(engine: str) -> List[Dict[str, Any]]:
+    """User templates (a whole game with an index.html) that may start a template-first build for this engine."""
+    st = get_settings()
+    if not (st["use_in_builds"] and st["start_from_templates"]):
+        return []
+    out = []
+    for p in listing():
+        if p["kind"] != "template" or p["id"] in st["disabled"] or p["id"] in st["start_off"]:
+            continue
+        if p["engine"] not in ("any", engine):
+            continue
+        d = user_root() / "template" / p["id"][len("user."):]
+        if (d / "index.html").is_file() or (d / "units" / "index.html").is_file():
+            out.append({**p, "path": d})
+    return out
+
+
 def listing() -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     root = user_root()
@@ -226,7 +300,7 @@ def listing() -> List[Dict[str, Any]]:
             out.append({"id": m["id"], "name": m.get("name"), "kind": m.get("kind"), "engine": m.get("engine"),
                         "summary": m.get("summary", ""), "tags": m.get("tags", []), "files": (m.get("content") or {}).get("files", 0),
                         "bytes": (m.get("content") or {}).get("bytes", 0), "license": (m.get("license") or {}).get("assets", []),
-                        "added_at": m.get("added_at", 0)})
+                        "added_at": m.get("added_at", 0), "knobs": m.get("knobs", [])})
     return out
 
 
