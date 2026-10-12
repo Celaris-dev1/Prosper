@@ -45,6 +45,7 @@ import { YouTubePage } from "@/pages/YouTubePage";
 import { ViralPage } from "@/pages/ViralPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { SkillsPage } from "@/pages/SkillsPage";
+import { PacksPage } from "@/pages/PacksPage";
 import { IntegrationsPage } from "@/pages/IntegrationsPage";
 import { TeamPage } from "@/pages/TeamPage";
 import { SystemPage } from "@/pages/SystemPage";
@@ -138,6 +139,7 @@ function AppContent() {
       case "team":       return <TeamPage />;
       case "projects":   return <ProjectsPage />;
       case "skills":     return <SkillsPage />;
+      case "packs":      return <PacksPage />;
 
       // System (Hidden)
       case "system":     return <SystemPage />;
