@@ -634,6 +634,43 @@ _ON_RE = re.compile(r"\.on\(\s*['\"]([\w:.\-]+)['\"]")
 _FIELD_RE = re.compile(r"^ {2}(?:public\s+)?(?:static\s+)?(?:readonly\s+)([A-Za-z]\w*)\??\s*:\s*([^;=\n]+)", re.M)
 
 
+_CONST_MAP_RE = re.compile(r"^export\s+const\s+([A-Z][A-Z0-9_]*|[A-Za-z]\w*)\s*(?::[^=\n]+)?=\s*(?:Object\.freeze\s*\(\s*)?\{(.*?)\n\}", re.M | re.S)
+_CONST_KEY_RE = re.compile(r"^\s*([A-Za-z_]\w*)\s*:\s*(['\"][^'\"\n]{1,40}['\"]|-?\d+(?:\.\d+)?|true|false)\s*,?", re.M)
+
+
+def constants_surface(units_dir: Path, limit_chars: int = 5000) -> List[str]:
+    """Exported constant maps (EVENTS, SCENE_KEYS, CONFIG ...) with their real keys, one line each.
+
+    The integration unit invented members of these maps (`EVENTS.detectionChaseEnd`, `.hudUpdate`, `.gameVictory`) on every
+    regeneration of Harbour Heist h01, because the API surface listed classes and functions but not the keys of a frozen map.
+    Only flat maps of literals count; nested config objects are skipped."""
+    units_dir = Path(units_dir)
+    files, unit_files = _scan(units_dir)
+    out: List[str] = []
+    used = 0
+    for unit in sorted(unit_files):
+        if unit == "integration_pass":
+            continue
+        for rel in sorted(unit_files[unit]):
+            if not rel.endswith((".ts", ".tsx")) or _is_test_file(rel):
+                continue
+            try:
+                t = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            for m in _CONST_MAP_RE.finditer(t):
+                keys = _CONST_KEY_RE.findall(m.group(2))
+                if len(keys) < 2 or re.search(r"[{\[]", m.group(2)):      # a flat map of literals, not a nested object
+                    continue
+                line = (f"[{unit}] const {m.group(1)} (exact keys, no others exist; use `{m.group(1)}.KEY`, never a new name): "
+                        + ", ".join(f"{k}={v}" for k, v in keys[:40]))
+                if used + len(line) > limit_chars:
+                    return out
+                out.append(line)
+                used += len(line)
+    return out
+
+
 def api_surface(units_dir: Path, limit_chars: int = 12000) -> List[str]:
     """One line per exported class, function or interface of every unit: constructor, public fields and methods, return types.
 
@@ -724,9 +761,12 @@ def surface_for_errors(units_dir: Path, problems: List[str], limit: int = 14) ->
         names += re.findall(r"on type '(\w+)'", line) + re.findall(r"\bnew\s+([A-Z]\w+)\s*\(", line)
         names += re.findall(r"Type '(\w+)'", line)
     names = list(dict.fromkeys(names))
+    # `Property 'x' does not exist on type 'Readonly<{ readonly KEY: "a"; ... }>'`: a frozen constant map, found by its keys
+    blob = " ".join(problems)
+    consts = [c for c in constants_surface(units_dir) if any(f"readonly {k}" in blob for k in re.findall(r"\b([A-Z][A-Z0-9_]{2,})=", c)[:3])]
     if not names:
-        return []
-    out = []
+        return consts[:limit]
+    out = list(consts)
     for l in api_surface(units_dir, limit_chars=60000):
         body = l.split("] ", 1)[-1]
         if any(body.startswith((f"{n}:", f"{n} (")) or body.startswith(f"interface {n} ") or body.startswith(f"function {n}(") for n in names):

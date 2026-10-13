@@ -1435,6 +1435,10 @@ def build_prompt(
                         "Import and start every unit:\n" + "\n".join(_il) + "\n"
                         "Examples of names that do NOT exist unless listed above: PlayerController, EnemyWaves, EffectsSystem, "
                         "UIHud, Hud. Use the exact exported names.\n")
+                    _cs = _tsc.constants_surface(workspace_root / "projects" / project_id / "units")
+                    if _cs:
+                        context += ("\nCONSTANT MAPS (exact keys; any other key does not exist and fails the type check):\n"
+                                    + "\n".join(_cs) + "\n")
                     _api = _tsc.api_surface(workspace_root / "projects" / project_id / "units")
                     if _api:
                         context += ("\nSIGNATURES (constructor and public methods; call exactly these, with this many arguments; "

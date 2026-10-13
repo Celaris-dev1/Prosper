@@ -329,3 +329,19 @@ def test_a_syntax_error_in_the_integration_unit_is_reported(tmp_path, monkeypatc
     monkeypatch.setattr(ts_check.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=out))
     issues = ts_check.check(tmp_path)
     assert [(i["unit"], i["code"], i["line"]) for i in issues] == [("integration_pass", "TS1005", 1)]
+
+
+def test_constants_surface_lists_flat_maps_and_matches_readonly_errors(tmp_path):
+    from conductor import ts_check as t
+    u = tmp_path / "core_config" / "src" / "core"
+    u.mkdir(parents=True)
+    (u / "eventBus.ts").write_text(
+        "export const EVENTS = Object.freeze({\n  KEY_COLLECTED: 'key:collected',\n  GAME_OVER: 'game:over',\n} as const);\n"
+        "export const NESTED = {\n  a: { x: 1 },\n  b: 2,\n};\n")
+    (tmp_path / "integration_pass" / "src").mkdir(parents=True)
+    (tmp_path / "integration_pass" / "src" / "main.ts").write_text("export const IGNORED = { A: 1, B: 2 };\n")
+    out = t.constants_surface(tmp_path)
+    assert len(out) == 1 and "EVENTS" in out[0] and "KEY_COLLECTED='key:collected'" in out[0] and "GAME_OVER" in out[0]
+    err = ["integration_pass/src/main.ts:3 TS2339 Property 'gameVictory' does not exist on type "
+           "'Readonly<{ readonly KEY_COLLECTED: \"key:collected\"; readonly GAME_OVER: \"game:over\" }>'"]
+    assert any("EVENTS" in l for l in t.surface_for_errors(tmp_path, err))
