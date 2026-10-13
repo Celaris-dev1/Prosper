@@ -9,5 +9,8 @@ cp $D/state.json $D/progress.json $D/sync.json "$OUT/" 2>/dev/null
 cp $D/run.log "$OUT/run.log" 2>/dev/null
 tail -c 20000000 /workspace/llm_usage.jsonl 2>/dev/null | gzip > "$OUT/llm_usage.jsonl.gz"
 python scripts/export_training_set.py --workspace /workspace --out "$OUT/training" >/dev/null 2>&1 && gzip -f "$OUT"/training/*.jsonl && rm -f "$OUT"/training/*.json
+# integration failure->fix pairs + good integration units (with sibling context and provenance), and the raw patch-attempt logs
+python scripts/export_integration_fixes.py --out "$OUT/intfix" >/dev/null 2>&1 && gzip -f "$OUT"/intfix/*.jsonl
+mkdir -p "$OUT/patch_attempts"; for f in /workspace/projects/*/patch_attempts.jsonl; do [ -f "$f" ] && gzip -c "$f" > "$OUT/patch_attempts/$(basename "$(dirname "$f")").jsonl.gz"; done
 ls -la "$OUT"
 cd "$(git rev-parse --show-toplevel)" && git add -f "artifacts/prosper-backend/swarm/results/$NAME" && git commit -q -m "swarm results: $NAME" && git push -u origin HEAD
