@@ -38,7 +38,7 @@ DONE = ("COMPLETE", "ERROR", "CANCEL", "FAILED")
 
 # ── The notebook. __CONFIG__ is replaced with the run settings. Runs on Kaggle (or locally with `smoke`). ─────────────────────────
 KERNEL_SRC = r'''
-import glob, json, math, os, random, subprocess, sys, time
+import glob, json, math, os, random, re, subprocess, sys, time
 CFG = json.loads(r"""__CONFIG__""")
 T0 = time.time()
 OUT = os.environ.get("PROSPER_OUT", "/kaggle/working")
@@ -71,14 +71,35 @@ train_raw = [r for r in load(find("prosper-all.clean.train.jsonl")) if keep(r)]
 val_raw = [r for r in load(find("prosper-all.clean.val.jsonl")) if keep(r)]
 log("records", len(train_raw), "train", len(val_raw), "val")
 
+def _prompt(ms, extra=""):
+    body = list(ms[:-1])
+    if extra: body[-1] = {"role": body[-1]["role"], "content": body[-1]["content"] + extra}
+    return "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in body) + "<|im_start|>assistant\n" + CFG["assistant_prefix"]
+
 def encode(tok, r, max_len):
-    ms = r["messages"]
-    prompt = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in ms[:-1]) + "<|im_start|>assistant\n" + CFG["assistant_prefix"]
-    ans = ms[-1]["content"] + "<|im_end|>\n"
-    p = tok(prompt, add_special_tokens=False)["input_ids"]
-    a = tok(ans, add_special_tokens=False)["input_ids"]
-    if len(p) > max_len - 128: return None                       # no room left to answer
-    return {"input_ids": (p + a)[:max_len], "labels": ([-100] * len(p) + a)[:max_len], "type": r["meta"]["type"]}
+    """One example per record. An answer longer than the window is cut at file boundaries into parts (a long file is cut by tokens),
+    each part with the same prompt plus a 'part i of n' line, so nothing is thrown away."""
+    ms = r["messages"]; ids = lambda t: tok(t, add_special_tokens=False)["input_ids"]
+    base = ids(_prompt(ms))
+    if len(base) > max_len - 256: return []                       # prompt alone fills the window
+    end = ids("<|im_end|>\n"); ans = ids(ms[-1]["content"])
+    if len(base) + len(ans) + len(end) <= max_len:
+        return [{"input_ids": base + ans + end, "labels": [-100] * len(base) + ans + end, "type": r["meta"]["type"]}]
+    room = max_len - len(base) - len(end) - 40
+    blocks = [ids(b) for b in re.split(r"(?=\n\n=== )", ms[-1]["content"]) if b]
+    parts, cur = [], []
+    for b in blocks:
+        while len(b) > room:                                       # one file larger than the window
+            if cur: parts.append(cur); cur = []
+            parts.append(b[:room]); b = b[room:]
+        if len(cur) + len(b) > room: parts.append(cur); cur = []
+        cur = cur + b
+    if cur: parts.append(cur)
+    out = []
+    for i, part in enumerate(parts):
+        pr = ids(_prompt(ms, f"\n\n[Part {i+1} of {len(parts)}" + ("; the earlier parts are already written]" if i else "]")))
+        out.append({"input_ids": (pr + part + end)[:max_len], "labels": ([-100] * len(pr) + part + end)[:max_len], "type": r["meta"]["type"]})
+    return out
 
 class DS(torch.utils.data.Dataset):
     def __init__(self, rows): self.rows = rows
@@ -128,8 +149,8 @@ for name in CFG["models"]:
     try:
         log("trying", name)
         tok, model = build(name)
-        tr = [e for e in (encode(tok, r, CFG["max_len"]) for r in train_raw) if e]
-        va = [e for e in (encode(tok, r, CFG["max_len"]) for r in val_raw) if e]
+        tr = [e for r in train_raw for e in encode(tok, r, CFG["max_len"])]
+        va = [e for r in val_raw for e in encode(tok, r, CFG["max_len"])]
         n_tok = sum(len(e["input_ids"]) for e in tr)
         tps = probe(tok, model, tr)
         epochs = min(CFG["epochs"], 0.85 * budget * tps / n_tok)
@@ -228,7 +249,7 @@ def username(args) -> str:
 def config(args) -> dict:
     return {"models": [args.model] if args.model else MODELS, "epochs": args.epochs, "min_epochs": args.min_epochs, "max_len": args.max_len,
             "lora_r": args.lora_r, "lr": args.lr, "grad_accum": args.grad_accum, "time_budget_h": args.time_budget_h,
-            "drop_types": ["pack_regression", "build_outcome", "asset_kit", "doc"], "always_types": ["gate_failure", "git_fix"],
+            "drop_types": [], "always_types": ["gate_failure", "git_fix"],
             "assistant_prefix": "", "eval_rows": 60, "n_samples": 6, "gen_tokens": 1200}
 
 
@@ -338,7 +359,7 @@ def main() -> int:
     ap.add_argument("--model", help="force one model instead of the fallback list")
     ap.add_argument("--epochs", type=float, default=3.0)
     ap.add_argument("--min-epochs", type=float, default=1.0, help="skip a model that cannot do this many epochs in the budget")
-    ap.add_argument("--max-len", type=int, default=4096)
+    ap.add_argument("--max-len", type=int, default=4096, help="training window; longer answers are split into parts, not cut")
     ap.add_argument("--lora-r", type=int, default=32)
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--grad-accum", type=int, default=16)
