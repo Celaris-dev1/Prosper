@@ -1063,7 +1063,12 @@ class ConductorService:
                     # rebuilds every file of the unit and often moves the hole elsewhere. Up to PROSPER_PATCH_ROUNDS (6) patch rounds per project, then regenerate.
                     _pr = getattr(self, "_patch_rounds", {})
                     self._patch_rounds = _pr
-                    if _imp_fail and _pr.get(plan.spec.id, 0) < int(os.environ.get("PROSPER_PATCH_ROUNDS", "6")):
+                    # Keep patching while each round removes problems (a patch is one short call per file, about a minute; the regeneration
+                    # this falls back to takes about five and often brings back what the patches fixed: Harbour Heist h01, 13 -> 8 -> regen).
+                    _passes = 0
+                    _max_passes = int(os.environ.get("PROSPER_PATCH_PASSES", "4"))
+                    while _imp_fail and _passes < _max_passes and _pr.get(plan.spec.id, 0) < int(os.environ.get("PROSPER_PATCH_ROUNDS", "6")):
+                        _passes += 1
                         _pr[plan.spec.id] = _pr.get(plan.spec.id, 0) + 1
                         from conductor import patcher as _patcher
                         from core.llm import llm_call as _llm_call2, CURRENT_UNIT as _CUR
@@ -1094,7 +1099,12 @@ class ConductorService:
                                 print(f"[conductor] 🔧 after patch: {_rl}")
                             _before = {u: len(m) for u, m in _imp_fail.items()}
                             _imp_fail = await _imp_failures()
-                            print(f"[conductor] 🩹 patch round {_pr[plan.spec.id]}: problems {_before} → {dict((u, len(m)) for u, m in _imp_fail.items())}")
+                            _after = {u: len(m) for u, m in _imp_fail.items()}
+                            print(f"[conductor] 🩹 patch round {_pr[plan.spec.id]}: problems {_before} → {_after}")
+                            if sum(_after.values()) >= sum(_before.values()):
+                                break                  # no progress: more rounds of the same patch would not help, regenerate
+                        else:
+                            break                      # nothing was patchable (e.g. an unwired unit): regenerate
                     if _imp_fail:
                         _idetail = "\n".join(f"[{u}] {x}" for u, ms in _imp_fail.items() for x in ms[:8])[:2400]
                         print(f"[conductor] ❌ three.js import contract: {dict((u, len(m)) for u, m in _imp_fail.items())}")
