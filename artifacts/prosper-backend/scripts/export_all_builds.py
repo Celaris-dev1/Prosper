@@ -119,9 +119,102 @@ def models_for(r: dict, by_unit, by_build) -> List[str]:
     out = [k.split("|", 1)[1] for k in c]
     if m.get("type") == "repair" or m.get("source") == "jules_fixes.jsonl":
         out.append("repair-agent")             # OpenCode/Jules model is not in the usage log
-    if m.get("source") in ("seed_pack", "git_history"):
+    if m.get("source") in ("seed_pack", "git_history", HUMAN):
         return ["human:prosper-repo"]
     return sorted(set(out)) or ["unknown"]
+
+SYSTEM_SKILL = ("You are Prosper's template librarian. Given a template's name, engine and genre, write its SKILL.json: "
+                "the description, knobs and quality notes that let the builder choose and fill it.")
+SYSTEM_KIT = "You are Prosper's asset librarian. Given an asset kit's name, describe it: licence, source, tags and what it contains."
+SYSTEM_SCAFFOLD = ("You are a Prosper maintainer. Given a scaffold or add-on and one of its files, write that file.")
+SYSTEM_DOC = "You are Prosper's documentation writer. Given a document's path, write the document."
+HUMAN = "repo_pack"
+
+
+def _licence_line(d: Path) -> str:
+    for n in ("LICENSE.txt", "LICENSE", "LICENCE.txt"):
+        t = te.read_text(d / n)
+        if t:
+            return t.strip().splitlines()[0][:200]
+    return ""
+
+
+def repo_records(backend: Path) -> List[dict]:
+    """Packs, templates, skills, asset kits, scaffolds, add-ons and docs that ship in the repo (hand-built or third-party-licensed)."""
+    out: List[dict] = []
+    skills = backend / "data" / "skills" / "templates"
+    for pack in sorted(skills.iterdir()) if skills.is_dir() else []:
+        if not pack.is_dir():
+            continue
+        try:
+            meta = json.loads((pack / "pack.json").read_text(encoding="utf-8"))
+        except Exception:
+            meta = {}
+        name = meta.get("name", pack.name)
+        common = dict(source=HUMAN, pack=meta.get("id", pack.name), engine=meta.get("engine"), platform=meta.get("engine"),
+                      family=meta.get("family"), outcome="shipped", quality="good")
+        sk = te.read_text(pack / "SKILL.json")
+        if sk:
+            out.append(te.rec(SYSTEM_SKILL, f"Template: {name}\nEngine: {meta.get('engine', '')}\nFamily: {meta.get('family', '')}\n"
+                              f"Scale: {meta.get('scale', '')}", sk, type="template_skill", **common))
+        root_files = {p.name: t for p in sorted(pack.iterdir()) if p.is_file() and p.suffix.lower() in te.TEXT_EXT
+                      and p.name not in te.SKIP_FILES | {"SKILL.json", "pack.json"} and (t := te.read_text(p))}
+        if root_files:
+            out.append(te.rec(te.SYSTEM_SEED, f"Template: {name}\nEngine: {meta.get('engine', '')}\n\nPart: (pack root)",
+                              te.render_files(root_files), type="seed_part", part="_root", files=len(root_files), **common))
+        for part in sorted(pack.iterdir()):
+            if part.is_dir() and part.name in {"addons", "runtime"}:
+                files = te.unit_files(part)
+                if files:
+                    out.append(te.rec(te.SYSTEM_SEED, f"Template: {name}\nEngine: {meta.get('engine', '')}\n\nPart: {part.name}",
+                                      te.render_files(files), type="seed_part", part=part.name, files=len(files), **common))
+    kits = backend / "data" / "asset_kits"
+    for kit in sorted(kits.iterdir()) if kits.is_dir() else []:
+        kj = te.read_text(kit / "kit.json")
+        if not kj:
+            continue
+        try:
+            d = json.loads(kj)
+            files = d.get("files") or []
+            d["files"] = sorted(set(files))[:80]
+            d["file_count"] = len(set(files))
+            kj = json.dumps(d, indent=1)
+            lic = d.get("license", "")
+        except Exception:
+            lic = ""
+        out.append(te.rec(SYSTEM_KIT, f"Asset kit: {kit.name}", kj + "\n\nLicence file: " + _licence_line(kit), type="asset_kit",
+                          source=HUMAN, outcome="shipped", quality="good", licence=lic, platform="assets"))
+    for rel, label in (("scaffolds", "scaffold"), ("addons", "addon"), ("packs/module", "pack_module"),
+                       ("conductor/packs/threejs-runtime", "runtime")):
+        base = backend / rel
+        if not base.is_dir():
+            continue
+        for d in sorted(p for p in base.iterdir() if p.is_dir()) or [base]:
+            files = te.unit_files(d)
+            if not files:
+                continue
+            out.append(te.rec(SYSTEM_SCAFFOLD, f"{label}: {d.relative_to(backend)}\nFiles: {', '.join(files)}", te.render_files(files),
+                              type=label, source=HUMAN, outcome="shipped", quality="good", files=len(files), platform=label))
+    for md in sorted(backend.glob("Docs/*.md")) + sorted(backend.glob("**/SKILL.md")):
+        if "node_modules" in md.parts:
+            continue
+        t = te.read_text(md)
+        if t:
+            out.append(te.rec(SYSTEM_DOC, f"Document: {md.relative_to(backend)}", t, type="doc", source=HUMAN, outcome="shipped",
+                              quality="good", platform="docs"))
+    reg = backend / "data" / "packs" / "regression.jsonl"
+    try:
+        for line in reg.read_text(errors="ignore").splitlines():
+            d = json.loads(line)
+            out.append(te.rec(SYSTEM_DIAG_PACK, f"Template {d.get('id')} version {d.get('version')} was play-tested headless. Report the verdict.",
+                              f"verdict: {d.get('verdict')}\n{te.short(str(d.get('detail', '')), 3000)}", type="pack_regression", source=HUMAN,
+                              outcome=str(d.get("verdict")), quality="good" if d.get("verdict") == "playable" else "failed", platform="packs"))
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+SYSTEM_DIAG_PACK = "You are Prosper's template gate. Given a template and version, report the headless play-test verdict and its details."
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -133,6 +226,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--restrict", default=DEFAULT_RESTRICT, help="regex on model names kept out of the clean file")
     ap.add_argument("--allow-unknown", action="store_true", help="keep records with unknown provenance in the clean file")
     ap.add_argument("--no-units", action="store_true")
+    ap.add_argument("--no-repo", action="store_true", help="skip packs, templates, skills, asset kits, scaffolds, add-ons and docs")
     ap.add_argument("--pii", action="store_true", help="also scrub emails, home folders and IPs")
     ap.add_argument("--dry-run", action="store_true", help="list workspaces and counts, write nothing")
     args = ap.parse_args(argv)
@@ -185,6 +279,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         for jf in root.glob("**/data/jules_fixes.jsonl"):
             records.extend(te.jules_fix_records(jf))
     records.extend(te.seed_pack_records(BACKEND))
+    if not args.no_repo:
+        records.extend(repo_records(BACKEND))
     records.extend(te.git_fix_records(BACKEND.parent.parent))
 
     by_unit, by_build = usage_map(logs)
