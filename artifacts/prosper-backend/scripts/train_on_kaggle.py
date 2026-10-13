@@ -334,7 +334,17 @@ def cmd_train(args) -> None:
     if args.dry_run:
         print("dry run: kernel written to", kd)
         return
-    sh([k, "kernels", "push", "-p", str(kd), "--accelerator", args.accelerator])
+    while True:                                                    # the CLI exits 0 on a refused push, so read its text
+        r = sh([k, "kernels", "push", "-p", str(kd), "--accelerator", args.accelerator], check=False, capture=True)
+        text = (r.stdout or "") + (r.stderr or "")
+        print(text.strip())
+        if "error" not in text.lower() and r.returncode == 0:
+            break
+        if args.wait_slot and "session count" in text:
+            print("both free GPU slots are busy; trying again in 2 minutes", flush=True)
+            time.sleep(120)
+            continue
+        sys.exit("push failed (Kaggle allows 2 GPU notebooks at a time; use --wait-slot to queue)")
     print(f"notebook: https://www.kaggle.com/code/{user}/{slug(args)}")
     if not args.no_wait:
         wait(args)
@@ -405,6 +415,7 @@ def main() -> int:
     ap.add_argument("--time-budget-h", type=float, default=10.5, help="Kaggle sessions end near 12 h; the notebook stops itself earlier")
     ap.add_argument("--poll", type=int, default=90)
     ap.add_argument("--no-wait", action="store_true")
+    ap.add_argument("--wait-slot", action="store_true", help="if Kaggle's 2 GPU slots are busy, retry the push every 2 minutes")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--smoke-model", default="trl-internal-testing/tiny-Qwen2ForCausalLM-2.5")
     args = ap.parse_args()
