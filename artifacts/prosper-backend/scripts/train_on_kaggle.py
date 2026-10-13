@@ -54,6 +54,7 @@ SMOKE = bool(os.environ.get("PROSPER_SMOKE"))
 def log(*a): print(f"[{(time.time()-T0)/60:6.1f}m]", *a, flush=True)
 
 if not SMOKE:
+    subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "torchao"])                      # Kaggle's torchao is too old for current peft/transformers
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "transformers", "peft", "accelerate", "bitsandbytes", "datasets"])
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "flash-linear-attention"])      # fast kernels for hybrid layers; optional
 
