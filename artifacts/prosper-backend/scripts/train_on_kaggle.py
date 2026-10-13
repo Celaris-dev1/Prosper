@@ -38,7 +38,7 @@ KERNEL_SLUG = "prosper-lora-train"            # the 2b target adds "-2b"
 # target -> models to try in order, 4-bit or not, LoRA rank, learning rate, epochs, gradient accumulation
 PRESETS = {
     "9b": {"models": ["Qwen/Qwen3.5-9B-Base", "Qwen/Qwen3.5-4B-Base", "Qwen/Qwen2.5-Coder-7B"], "quant": True, "lora_r": 32, "lr": 1e-4, "epochs": 3.0, "grad_accum": 16},
-    "1b": {"models": ["ibm-granite/granite-4.0-1b-base", "Qwen/Qwen3.5-0.8B-Base"], "quant": False, "lora_r": 64, "lr": 2e-4, "epochs": 6.0, "grad_accum": 4, "max_len": 8192, "dataset": "integration"},
+    "1b": {"models": ["ibm-granite/granite-4.0-1b-base", "Qwen/Qwen3.5-0.8B-Base"], "quant": False, "fp32": True, "lora_r": 64, "lr": 2e-4, "epochs": 6.0, "grad_accum": 4, "max_len": 8192, "dataset": "integration"},
     "2b": {"models": ["Qwen/Qwen3.5-2B-Base", "Qwen/Qwen3.5-0.8B-Base"], "quant": False, "lora_r": 64, "lr": 2e-4, "epochs": 4.0, "grad_accum": 8},
 }
 DONE = ("COMPLETE", "ERROR", "CANCEL", "FAILED")
@@ -129,7 +129,7 @@ def build(name):
     elif CFG["quant"]:
         kw.update(quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
                                                           bnb_4bit_compute_dtype=torch.float16), device_map={"": 0}, dtype=torch.float16)
-    else: kw.update(dtype=torch.float16, device_map={"": 0})
+    else: kw.update(dtype=torch.float32 if CFG.get("fp32") else torch.float16, device_map={"": 0})     # fp32 weights + fp16 autocast: Granite overflows in pure fp16
     try: model = AutoModelForCausalLM.from_pretrained(name, **kw)
     except Exception as e:                                         # some releases register only the multimodal class
         log("causal-LM load failed, trying image-text-to-text:", str(e)[:160])
@@ -144,6 +144,34 @@ def build(name):
         if prm.requires_grad: prm.data = prm.data.float()           # fp16 training needs fp32 trainable weights
     return tok, model
 
+import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint
+_FAST = {"ok": True}
+
+def lm_loss(model, input_ids, labels, attention_mask):
+    """Cross-entropy on the answer tokens only, with the vocabulary projection done in chunks. The stock loss builds the full
+    (tokens x vocabulary) logits for every position, several GB for a 150k-250k vocabulary, which ran a 16 GB T4 out of memory."""
+    if _FAST["ok"]:
+        try:
+            base = model.get_base_model() if hasattr(model, "get_base_model") else model
+            inner, head = base.model, base.lm_head
+            scale = float(getattr(base.config, "logits_scaling", None) or getattr(getattr(base.config, "text_config", None), "logits_scaling", None) or 1.0)
+            h = inner(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state[:, :-1]
+            y = labels[:, 1:]; keep = y != -100
+            h, y = h[keep], y[keep]
+            tot = h.new_zeros((), dtype=torch.float32)
+            for i in range(0, h.shape[0], 1024):
+                tot = tot + checkpoint(lambda a, b: F.cross_entropy((head(a) / scale).float(), b, reduction="sum"), h[i:i+1024], y[i:i+1024], use_reentrant=False)
+            return tot / max(1, int(keep.sum()))
+        except (AttributeError, TypeError) as e:
+            log("chunked loss unavailable, using the stock loss:", type(e).__name__, str(e)[:120]); _FAST["ok"] = False
+    return model(input_ids=input_ids, attention_mask=attention_mask, labels=labels).loss
+
+class LMTrainer(Trainer):
+    def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+        loss = lm_loss(model, inputs["input_ids"], inputs["labels"], inputs["attention_mask"])
+        return (loss, None) if return_outputs else loss
+
 def probe(tok, model, rows, steps=6):
     """Tokens per second of a real forward+backward on typical rows. NaN loss or an exception means this model will not do."""
     rows = sorted(rows, key=lambda r: len(r["input_ids"]))
@@ -153,7 +181,7 @@ def probe(tok, model, rows, steps=6):
     for i in range(steps):
         if i == 2: torch.cuda.synchronize() if torch.cuda.is_available() else None; t = time.time(); toks = 0
         b = {k: v.to(dev) for k, v in collate([{"input_ids": r["input_ids"], "labels": r["labels"]} for r in mid], tok.pad_token_id).items()}
-        loss = model(**b).loss
+        loss = lm_loss(model, b["input_ids"], b["labels"], b["attention_mask"])
         if not torch.isfinite(loss): raise RuntimeError("loss is NaN/inf")
         loss.backward(); toks += int(b["attention_mask"].sum())
     model.zero_grad(set_to_none=True)
@@ -198,7 +226,7 @@ akw = dict(
     eval_strategy="no", use_cpu=SMOKE)
 ok = inspect.signature(TrainingArguments.__init__).parameters
 args = TrainingArguments(**{k: v for k, v in akw.items() if k in ok})                # transformers renames arguments between releases
-trainer = Trainer(model=model, args=args, train_dataset=DS(tr), eval_dataset=DS(va[:CFG["eval_rows"]]),
+trainer = LMTrainer(model=model, args=args, train_dataset=DS(tr), eval_dataset=DS(va[:CFG["eval_rows"]]),
                   data_collator=lambda b: collate(b, tok.pad_token_id), callbacks=[Stop()])
 res = trainer.train()
 model.save_pretrained(f"{OUT}/adapter"); tok.save_pretrained(f"{OUT}/adapter")
@@ -283,7 +311,7 @@ def slug(args) -> str:
 
 
 def config(args) -> dict:
-    return {"models": [args.model] if args.model else PRESETS[args.target]["models"], "quant": PRESETS[args.target]["quant"],
+    return {"models": [args.model] if args.model else PRESETS[args.target]["models"], "quant": PRESETS[args.target]["quant"], "fp32": PRESETS[args.target].get("fp32", False),
             "epochs": pick(args, "epochs"), "min_epochs": args.min_epochs, "max_len": args.max_len or PRESETS[args.target].get("max_len", 4096), "train_file": DATASETS[dataset(args)]["train"],
             "val_file": DATASETS[dataset(args)]["val"], "lora_r": pick(args, "lora_r"),
             "lr": pick(args, "lr"), "grad_accum": pick(args, "grad_accum"), "time_budget_h": args.time_budget_h,
