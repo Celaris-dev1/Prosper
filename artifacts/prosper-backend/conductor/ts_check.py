@@ -638,6 +638,32 @@ _CONST_MAP_RE = re.compile(r"^export\s+const\s+([A-Z][A-Z0-9_]*|[A-Za-z]\w*)\s*(
 _CONST_KEY_RE = re.compile(r"^\s*([A-Za-z_]\w*)\s*:\s*(['\"][^'\"\n]{1,40}['\"]|-?\d+(?:\.\d+)?|true|false)\s*,?", re.M)
 
 
+def missing_boot(units_dir: Path, integration: str = "integration_pass") -> str:
+    """A message when the integration unit never starts the game, '' when it does (or has no sources yet).
+
+    The unit may export checks (runSmokeTest, runChecklist ...) and build every system, yet never call anything at load time:
+    the page is blank and the play gate says no-boot only after a merge and a browser run (Harbour Heist h01, five regens). A
+    top-level call to an entry function (startGame/start/main/init/boot/run) in the integration unit's own files is the minimum."""
+    units_dir = Path(units_dir)
+    files, unit_files = _scan(units_dir)
+    rels = [r for r in unit_files.get(integration, []) if r.endswith((".ts", ".tsx", ".js")) and not _is_test_file(r)]
+    if not rels:
+        return ""
+    call = re.compile(r"^(?:void\s+|await\s+)?(?:window\.)?(?:startGame|start|main|init|initGame|boot|run|launch|bootstrap)\s*\(", re.M)
+    event = re.compile(r"^(?:window|document)\.addEventListener\s*\(\s*['\"](?:DOMContentLoaded|load)['\"]", re.M)
+    for rel in rels:
+        try:
+            t = (units_dir / rel).read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        if call.search(t) or event.search(t):
+            return ""
+    return ("NO_BOOT: integration_pass never starts the game. Nothing runs at load time, so the page stays blank. In src/integration/main.ts "
+            "add `export function startGame()` that creates the renderer, scene, camera and every unit's system, wires them, shows the "
+            "title screen and starts the loop, and call `startGame();` at the END of that file at top level (never inside another "
+            "function). Exporting checks such as runSmokeTest or runChecklist is not a boot.")
+
+
 def constants_surface(units_dir: Path, limit_chars: int = 5000) -> List[str]:
     """Exported constant maps (EVENTS, SCENE_KEYS, CONFIG ...) with their real keys, one line each.
 

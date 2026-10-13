@@ -1043,6 +1043,12 @@ class ConductorService:
                                      "the THREE scene/renderer, creates the player, enemies, combat, effects and HUD, and "
                                      "starts the game loop:"]
                                     + [f"{u}: {d}" for u, d in _unwired.items()])
+                        # The integration unit must also START the game: a top-level call at load time. Found here, before the merge and
+                        # a five-minute browser run, it goes to the patch loop (one short call) instead of a play-gate regen.
+                        if "integration_pass" in _ids and "integration_pass" not in _imp_fail:
+                            _nb = _tsc.missing_boot(project_dir)
+                            if _nb:
+                                _imp_fail["integration_pass"] = [_nb]
                         # Compiler errors in the integration unit itself (hud.hide() that does not exist, a call with the
                         # wrong argument count) are knowable before any browser run: regenerate it with the exact lines now
                         # (T7 reached the play gate four times with `hud.showMenu`/`hud.hide` is not a function).
@@ -1934,7 +1940,10 @@ class ConductorService:
                             _known = {u.id for u in plan.units}
                             _attributed = play_v.get("attributed_unit") if play_v.get("attributed_unit") in _known else None
                             _attributed = _attributed or self._attribute_play_failure_to_unit(units_dir, _errs, _known)
-                            _attributed = _attributed or (play_v.get("ts_owner") if play_v.get("ts_owner") in _known else None)
+                            if play_v.get("boot_missing"):
+                                _attributed = None      # no unit threw: nothing started. Falls through to the integration_pass regen below
+                            else:
+                                _attributed = _attributed or (play_v.get("ts_owner") if play_v.get("ts_owner") in _known else None)
                             if _attributed:
                                 # A regenerated gameplay unit may change its
                                 # API; the glue written against the old one
@@ -2238,7 +2247,7 @@ class ConductorService:
         # Regenerate first when the compiler already names the unit at fault: a unit regen takes about a minute on
         # the fast provider, a repair round 10-25 minutes (T7: five repair rounds, arena_world's type errors never
         # went to its owner). The next failure with the same owner goes to the repair agent as before.
-        _owner = play_v.get("ts_owner")
+        _owner = None if play_v.get("boot_missing") else play_v.get("ts_owner")
         if _owner and os.environ.get("PROSPER_REGEN_BEFORE_REPAIR", "1") != "0":
             _seen = getattr(self, "_regen_first", set())
             self._regen_first = _seen
@@ -2858,6 +2867,7 @@ class ConductorService:
                 _why = threejs_boot_diagnosis(_mj.read_text(encoding="utf-8", errors="replace")) if _mj.is_file() else ""
                 if _why:
                     out["detail"] = (_why + " | " + (out.get("detail") or ""))[:1800]
+                    out["boot_missing"] = True      # the integration unit owns this; the type checker's owner guess must not take the blame
             except Exception as _bd_e:
                 print(f"[conductor] boot diagnosis skipped: {_bd_e}")
         if v != "playable":

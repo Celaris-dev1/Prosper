@@ -345,3 +345,15 @@ def test_constants_surface_lists_flat_maps_and_matches_readonly_errors(tmp_path)
     err = ["integration_pass/src/main.ts:3 TS2339 Property 'gameVictory' does not exist on type "
            "'Readonly<{ readonly KEY_COLLECTED: \"key:collected\"; readonly GAME_OVER: \"game:over\" }>'"]
     assert any("EVENTS" in l for l in t.surface_for_errors(tmp_path, err))
+
+
+def test_missing_boot_detects_an_integration_unit_that_never_starts(tmp_path):
+    from conductor import ts_check as t
+    src = tmp_path / "integration_pass" / "src" / "integration"
+    src.mkdir(parents=True)
+    f = src / "main.ts"
+    f.write_text("export function runSmokeTest() { return bootstrapIt(); }\nfunction bootstrapIt() { function start() {} return start; }\n")
+    assert t.missing_boot(tmp_path).startswith("NO_BOOT")
+    f.write_text("export function startGame() { return 1; }\nstartGame();\n")
+    assert t.missing_boot(tmp_path) == ""
+    assert t.missing_boot(tmp_path / "nowhere") == ""
