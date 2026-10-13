@@ -46,6 +46,7 @@ DONE = ("COMPLETE", "ERROR", "CANCEL", "FAILED")
 # ── The notebook. __CONFIG__ is replaced with the run settings. Runs on Kaggle (or locally with `smoke`). ─────────────────────────
 KERNEL_SRC = r'''
 import glob, json, math, os, random, re, subprocess, sys, time
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"            # one GPU: Trainer would wrap the model in DataParallel across the two T4s, which breaks the LoRA/loss path
 CFG = json.loads(r"""__CONFIG__""")
 T0 = time.time()
 OUT = os.environ.get("PROSPER_OUT", "/kaggle/working")
@@ -153,6 +154,7 @@ def lm_loss(model, input_ids, labels, attention_mask):
     (tokens x vocabulary) logits for every position, several GB for a 150k-250k vocabulary, which ran a 16 GB T4 out of memory."""
     if _FAST["ok"]:
         try:
+            model = getattr(model, "module", model)
             base = model.get_base_model() if hasattr(model, "get_base_model") else model
             inner, head = base.model, base.lm_head
             scale = float(getattr(base.config, "logits_scaling", None) or getattr(getattr(base.config, "text_config", None), "logits_scaling", None) or 1.0)
