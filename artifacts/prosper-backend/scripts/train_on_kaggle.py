@@ -12,8 +12,9 @@ Steps (each also runs on its own):
     fetch    download the finished notebook's output (LoRA adapter, report.json, samples.jsonl) into --out
     smoke    run the same training code here on a tiny CPU model for a few steps (needs torch, transformers, peft)
 
-The notebook tries QLoRA (4-bit) on these models in order and keeps the first one that is fast enough for the time budget:
-Qwen3.5-9B-Base, Qwen3.5-4B-Base, Qwen2.5-Coder-7B. It trains on assistant tokens only, stops itself before Kaggle's session
+--target 9b (default) tries QLoRA (4-bit) on Qwen3.5-9B-Base, Qwen3.5-4B-Base, Qwen2.5-Coder-7B; --target 2b trains Qwen3.5-2B-Base
+(fp16 weights, LoRA rank 64), falling back to 0.8B. Each target has its own notebook, so both can exist. The notebook keeps the first model
+that is fast enough for the time budget. It trains on assistant tokens only, stops itself before Kaggle's session
 limit, saves the adapter, then writes validation loss and a few sample generations.
 
 The data is the output of scripts/export_all_builds.py. Check the terms of every model that wrote it before you train.
@@ -32,8 +33,12 @@ import time
 from pathlib import Path
 
 DATA_SLUG = "prosper-train-data"
-KERNEL_SLUG = "prosper-lora-train"
-MODELS = ["Qwen/Qwen3.5-9B-Base", "Qwen/Qwen3.5-4B-Base", "Qwen/Qwen2.5-Coder-7B"]
+KERNEL_SLUG = "prosper-lora-train"            # the 2b target adds "-2b"
+# target -> models to try in order, 4-bit or not, LoRA rank, learning rate, epochs, gradient accumulation
+PRESETS = {
+    "9b": {"models": ["Qwen/Qwen3.5-9B-Base", "Qwen/Qwen3.5-4B-Base", "Qwen/Qwen2.5-Coder-7B"], "quant": True, "lora_r": 32, "lr": 1e-4, "epochs": 3.0, "grad_accum": 16},
+    "2b": {"models": ["Qwen/Qwen3.5-2B-Base", "Qwen/Qwen3.5-0.8B-Base"], "quant": False, "lora_r": 64, "lr": 2e-4, "epochs": 4.0, "grad_accum": 8},
+}
 DONE = ("COMPLETE", "ERROR", "CANCEL", "FAILED")
 
 # ── The notebook. __CONFIG__ is replaced with the run settings. Runs on Kaggle (or locally with `smoke`). ─────────────────────────
@@ -117,15 +122,24 @@ def build(name):
     tok = AutoTokenizer.from_pretrained(name, trust_remote_code=True)
     if tok.pad_token_id is None: tok.pad_token = tok.eos_token
     kw = dict(trust_remote_code=True)
-    if SMOKE:
-        model = AutoModelForCausalLM.from_pretrained(name, dtype=torch.float32, **kw)
-    else:
-        q = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=torch.float16)
-        model = AutoModelForCausalLM.from_pretrained(name, quantization_config=q, device_map={"": 0}, dtype=torch.float16, **kw)
-        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    if SMOKE: kw["dtype"] = torch.float32
+    elif CFG["quant"]:
+        kw.update(quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
+                                                          bnb_4bit_compute_dtype=torch.float16), device_map={"": 0}, dtype=torch.float16)
+    else: kw.update(dtype=torch.float16, device_map={"": 0})
+    try: model = AutoModelForCausalLM.from_pretrained(name, **kw)
+    except Exception as e:                                         # some releases register only the multimodal class
+        log("causal-LM load failed, trying image-text-to-text:", str(e)[:160])
+        from transformers import AutoModelForImageTextToText
+        model = AutoModelForImageTextToText.from_pretrained(name, **kw)
+    if not SMOKE and CFG["quant"]: model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    elif not SMOKE: model.gradient_checkpointing_enable(); model.enable_input_require_grads()
     model.config.use_cache = False
     lc = LoraConfig(r=CFG["lora_r"], lora_alpha=CFG["lora_r"] * 2, lora_dropout=0.05, target_modules="all-linear", task_type="CAUSAL_LM")
-    return tok, get_peft_model(model, lc)
+    model = get_peft_model(model, lc)
+    for _, prm in model.named_parameters():
+        if prm.requires_grad: prm.data = prm.data.float()           # fp16 training needs fp32 trainable weights
+    return tok, model
 
 def probe(tok, model, rows, steps=6):
     """Tokens per second of a real forward+backward on typical rows. NaN loss or an exception means this model will not do."""
@@ -246,11 +260,20 @@ def username(args) -> str:
     return u
 
 
+def pick(args, key):
+    v = getattr(args, key.replace("-", "_"), None)
+    return PRESETS[args.target][key] if v is None else v
+
+
+def slug(args) -> str:
+    return KERNEL_SLUG + ("" if args.target == "9b" else "-" + args.target)
+
+
 def config(args) -> dict:
-    return {"models": [args.model] if args.model else MODELS, "epochs": args.epochs, "min_epochs": args.min_epochs, "max_len": args.max_len,
-            "lora_r": args.lora_r, "lr": args.lr, "grad_accum": args.grad_accum, "time_budget_h": args.time_budget_h,
-            "drop_types": [], "always_types": ["gate_failure", "git_fix"],
-            "assistant_prefix": "", "eval_rows": 60, "n_samples": 6, "gen_tokens": 1200}
+    return {"models": [args.model] if args.model else PRESETS[args.target]["models"], "quant": PRESETS[args.target]["quant"],
+            "epochs": pick(args, "epochs"), "min_epochs": args.min_epochs, "max_len": args.max_len, "lora_r": pick(args, "lora_r"),
+            "lr": pick(args, "lr"), "grad_accum": pick(args, "grad_accum"), "time_budget_h": args.time_budget_h,
+            "drop_types": [], "always_types": ["gate_failure", "git_fix"], "assistant_prefix": "", "eval_rows": 60, "n_samples": 6, "gen_tokens": 1200}
 
 
 def write_kernel_src(dest: Path, cfg: dict) -> Path:
@@ -291,20 +314,20 @@ def cmd_train(args) -> None:
     shutil.rmtree(kd, ignore_errors=True)
     write_kernel_src(kd, config(args))
     (kd / "kernel-metadata.json").write_text(json.dumps({
-        "id": f"{user}/{KERNEL_SLUG}", "title": "Prosper LoRA train", "code_file": "train.py", "language": "python", "kernel_type": "script",
+        "id": f"{user}/{slug(args)}", "title": "Prosper LoRA train" + ("" if args.target == "9b" else " " + args.target), "code_file": "train.py", "language": "python", "kernel_type": "script",
         "is_private": "true", "enable_gpu": "true", "enable_tpu": "false", "enable_internet": "true", "dataset_sources": [f"{user}/{DATA_SLUG}"],
         "competition_sources": [], "kernel_sources": [], "model_sources": []}, indent=1))
     if args.dry_run:
         print("dry run: kernel written to", kd)
         return
     sh([k, "kernels", "push", "-p", str(kd), "--accelerator", args.accelerator])
-    print(f"notebook: https://www.kaggle.com/code/{user}/{KERNEL_SLUG}")
+    print(f"notebook: https://www.kaggle.com/code/{user}/{slug(args)}")
     if not args.no_wait:
         wait(args)
 
 
 def state(args) -> str:
-    r = subprocess.run([kaggle_bin(), "kernels", "status", f"{username(args)}/{KERNEL_SLUG}"], capture_output=True, text=True)
+    r = subprocess.run([kaggle_bin(), "kernels", "status", f"{username(args)}/{slug(args)}"], capture_output=True, text=True)
     return (r.stdout + r.stderr).strip()
 
 
@@ -326,7 +349,7 @@ def cmd_fetch(args) -> None:
     check_auth()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    sh([kaggle_bin(), "kernels", "output", f"{username(args)}/{KERNEL_SLUG}", "-p", str(out)])
+    sh([kaggle_bin(), "kernels", "output", f"{username(args)}/{slug(args)}", "-p", str(out)])
     rep = out / "report.json"
     if rep.is_file():
         d = json.loads(rep.read_text())
@@ -356,13 +379,14 @@ def main() -> int:
     ap.add_argument("--work", default="./kaggle_work")
     ap.add_argument("--out", default="./kaggle_out")
     ap.add_argument("--accelerator", default="NvidiaTeslaT4", help="e.g. NvidiaTeslaT4, NvidiaL4, NvidiaTeslaA100, NvidiaH100, NvidiaRtxPro6000 (some need access)")
+    ap.add_argument("--target", choices=sorted(PRESETS), default="9b", help="9b: Qwen3.5-9B with 4-bit LoRA; 2b: Qwen3.5-2B, LoRA on fp16 weights")
     ap.add_argument("--model", help="force one model instead of the fallback list")
-    ap.add_argument("--epochs", type=float, default=3.0)
+    ap.add_argument("--epochs", type=float)
     ap.add_argument("--min-epochs", type=float, default=1.0, help="skip a model that cannot do this many epochs in the budget")
     ap.add_argument("--max-len", type=int, default=4096, help="training window; longer answers are split into parts, not cut")
-    ap.add_argument("--lora-r", type=int, default=32)
-    ap.add_argument("--lr", type=float, default=1e-4)
-    ap.add_argument("--grad-accum", type=int, default=16)
+    ap.add_argument("--lora-r", type=int)
+    ap.add_argument("--lr", type=float)
+    ap.add_argument("--grad-accum", type=int)
     ap.add_argument("--time-budget-h", type=float, default=10.5, help="Kaggle sessions end near 12 h; the notebook stops itself earlier")
     ap.add_argument("--poll", type=int, default=90)
     ap.add_argument("--no-wait", action="store_true")
