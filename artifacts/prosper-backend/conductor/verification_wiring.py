@@ -405,6 +405,48 @@ def _resolve_unit_dir(unit) -> Path:
     return Path("data/conductor") / unit.id
 
 
+_ATTEMPT_SKIP = {"node_modules", "asset_manifest", "debug", "_stale_units", "repair", "__pycache__", ".oc"}
+_ATTEMPT_EXT = {".ts", ".tsx", ".js", ".mjs", ".jsx", ".py", ".gd", ".tscn", ".json", ".html", ".css"}
+
+
+def _snapshot_unit_files(unit, cap: int = 240_000) -> dict:
+    """Text of the unit's source files right now (path -> content), for the patch-attempt log. Bounded, never raises."""
+    out: dict = {}
+    try:
+        ud = _resolve_unit_dir(unit)
+        if not ud or not ud.exists():
+            return out
+        total = 0
+        for f in sorted(ud.rglob("*")):
+            if not f.is_file() or f.suffix not in _ATTEMPT_EXT or any(x in _ATTEMPT_SKIP for x in f.relative_to(ud).parts):
+                continue
+            t = f.read_text(encoding="utf-8", errors="replace")
+            if total + len(t) > cap or len(t) > 60_000:
+                continue
+            out[str(f.relative_to(ud))] = t
+            total += len(t)
+    except Exception:
+        pass
+    return out
+
+
+def _log_patch_attempt(unit, level: int, attempt: int, failure_reason: str, before: dict, verdict_after: str) -> None:
+    """Append one record per patch attempt to <project>/patch_attempts.jsonl: the files that failed, the verifier's error, the files after
+    the patch and whether they then passed. Training data for repair/integration models (failed code -> error -> fix). Never raises."""
+    try:
+        import json as _json, time as _time
+        ud = _resolve_unit_dir(unit)
+        if not ud or not ud.exists():
+            return
+        after = _snapshot_unit_files(unit)
+        changed = {k: v for k, v in after.items() if before.get(k) != v}
+        with (ud.parent.parent / "patch_attempts.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(_json.dumps({"ts": _time.time(), "unit": unit.id, "level": level, "attempt": attempt, "failure": str(failure_reason)[:6000],
+                                  "before": before, "after_changed": changed, "verdict_after": verdict_after}, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
 def _attach_failing_sources(unit, failure_checks) -> str:
     """
     Embed the CURRENT on-disk content of files named in L1 failures.
@@ -775,6 +817,7 @@ class VerificationWiring:
                   f"{' '.join(str(failure_reason).split())[:400]}")
 
             # Apply patch
+            _before = _snapshot_unit_files(unit)
             try:
                 await patch_builder(unit, patch_prompt)
             except Exception as e:
@@ -783,6 +826,7 @@ class VerificationWiring:
 
             # Re-run L1 verification using the provided function
             new_l1_result = await _maybe_await(verify_l1(unit))
+            _log_patch_attempt(unit, 1, attempt, failure_reason, _before, str(getattr(new_l1_result, "verdict", "")))
             # Create new record with updated L1 result
             new_levels = dict(record.levels)
             new_levels[1] = new_l1_result
@@ -871,6 +915,7 @@ class VerificationWiring:
             print(f"🔧 Patch attempt {attempt}/{budget} for unit {unit.id}")
 
             # Apply patch
+            _before = _snapshot_unit_files(unit)
             try:
                 await patch_builder(unit, patch_prompt)
             except Exception as e:
@@ -879,6 +924,7 @@ class VerificationWiring:
 
             # Re-run L2 verification using the provided function
             new_l2_result = await _maybe_await(verify_l2(unit))
+            _log_patch_attempt(unit, 2, attempt, failure_reason, _before, str(getattr(new_l2_result, "verdict", "")))
             # Create new record with updated L2 result
             new_levels = dict(record.levels)
             new_levels[2] = new_l2_result
