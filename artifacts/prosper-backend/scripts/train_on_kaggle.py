@@ -38,7 +38,7 @@ KERNEL_SLUG = "prosper-lora-train"            # the 2b target adds "-2b"
 # target -> models to try in order, 4-bit or not, LoRA rank, learning rate, epochs, gradient accumulation
 PRESETS = {
     "9b": {"models": ["Qwen/Qwen3.5-9B-Base", "Qwen/Qwen3.5-4B-Base", "Qwen/Qwen2.5-Coder-7B"], "quant": True, "lora_r": 32, "lr": 1e-4, "epochs": 3.0, "grad_accum": 16},
-    "1b": {"models": ["ibm-granite/granite-4.0-1b-base", "Qwen/Qwen3.5-0.8B-Base"], "quant": False, "fp32": True, "lora_r": 64, "lr": 2e-4, "epochs": 6.0, "grad_accum": 4, "max_len": 8192, "dataset": "integration"},
+    "1b": {"models": ["ibm-granite/granite-4.0-1b-base", "Qwen/Qwen3.5-0.8B-Base"], "quant": False, "fp32": True, "lora_r": 64, "lr": 2e-4, "epochs": 6.0, "grad_accum": 4, "max_len": 4096, "dataset": "integration"},
     "2b": {"models": ["Qwen/Qwen3.5-2B-Base", "Qwen/Qwen3.5-0.8B-Base"], "quant": False, "lora_r": 64, "lr": 2e-4, "epochs": 4.0, "grad_accum": 8},
 }
 DONE = ("COMPLETE", "ERROR", "CANCEL", "FAILED")
