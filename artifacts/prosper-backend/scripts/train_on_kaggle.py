@@ -32,11 +32,13 @@ import sys
 import time
 from pathlib import Path
 
-DATA_SLUG = "prosper-train-data"
+DATASETS = {"all": {"slug": "prosper-train-data", "train": "prosper-all.clean.train.jsonl", "val": "prosper-all.clean.val.jsonl", "title": "Prosper train data"},
+            "integration": {"slug": "prosper-integration-data", "train": "prosper-int.train.jsonl", "val": "prosper-int.val.jsonl", "title": "Prosper integration data"}}
 KERNEL_SLUG = "prosper-lora-train"            # the 2b target adds "-2b"
 # target -> models to try in order, 4-bit or not, LoRA rank, learning rate, epochs, gradient accumulation
 PRESETS = {
     "9b": {"models": ["Qwen/Qwen3.5-9B-Base", "Qwen/Qwen3.5-4B-Base", "Qwen/Qwen2.5-Coder-7B"], "quant": True, "lora_r": 32, "lr": 1e-4, "epochs": 3.0, "grad_accum": 16},
+    "1b": {"models": ["ibm-granite/granite-4.0-1b-base", "Qwen/Qwen3.5-0.8B-Base"], "quant": False, "lora_r": 64, "lr": 2e-4, "epochs": 6.0, "grad_accum": 4, "max_len": 8192, "dataset": "integration"},
     "2b": {"models": ["Qwen/Qwen3.5-2B-Base", "Qwen/Qwen3.5-0.8B-Base"], "quant": False, "lora_r": 64, "lr": 2e-4, "epochs": 4.0, "grad_accum": 8},
 }
 DONE = ("COMPLETE", "ERROR", "CANCEL", "FAILED")
@@ -72,8 +74,8 @@ def keep(r):
     if m["type"] in CFG["drop_types"]: return False
     return m.get("quality") == "good" or m["type"] in CFG["always_types"]
 
-train_raw = [r for r in load(find("prosper-all.clean.train.jsonl")) if keep(r)]
-val_raw = [r for r in load(find("prosper-all.clean.val.jsonl")) if keep(r)]
+train_raw = [r for r in load(find(CFG["train_file"])) if keep(r)]
+val_raw = [r for r in load(find(CFG["val_file"])) if keep(r)]
 log("records", len(train_raw), "train", len(val_raw), "val")
 
 def _prompt(ms, extra=""):
@@ -159,21 +161,23 @@ def probe(tok, model, rows, steps=6):
 
 budget = CFG["time_budget_h"] * 3600
 chosen = None
-for name in CFG["models"]:
-    try:
-        log("trying", name)
-        tok, model = build(name)
-        tr = [e for r in train_raw for e in encode(tok, r, CFG["max_len"])]
-        va = [e for r in val_raw for e in encode(tok, r, CFG["max_len"])]
-        n_tok = sum(len(e["input_ids"]) for e in tr)
-        tps = probe(tok, model, tr)
-        epochs = min(CFG["epochs"], 0.85 * budget * tps / n_tok)
-        log(f"{name}: {tps:.0f} tok/s, {n_tok/1e6:.2f}M train tokens -> {epochs:.2f} epochs fit the budget")
-        if epochs >= CFG["min_epochs"] or SMOKE:
-            chosen = (name, tok, model, tr, va, n_tok, tps, epochs); break
-    except Exception as e:                                                       # OOM, missing kernel, unsupported architecture, NaN
-        log("skip", name, type(e).__name__, str(e)[:300])
-    model = None; torch.cuda.empty_cache() if torch.cuda.is_available() else None
+for ML in (CFG["max_len"], CFG["max_len"] // 2):                       # a smaller window is the last resort when memory runs out
+    for name in CFG["models"]:
+        try:
+            log("trying", name, "window", ML)
+            tok, model = build(name)
+            tr = [e for r in train_raw for e in encode(tok, r, ML)]
+            va = [e for r in val_raw for e in encode(tok, r, ML)]
+            n_tok = sum(len(e["input_ids"]) for e in tr)
+            tps = probe(tok, model, tr)
+            epochs = min(CFG["epochs"], 0.85 * budget * tps / n_tok)
+            log(f"{name}: {tps:.0f} tok/s, {n_tok/1e6:.2f}M train tokens ({len(tr)} rows) -> {epochs:.2f} epochs fit the budget")
+            if epochs >= CFG["min_epochs"] or SMOKE:
+                chosen = (name, tok, model, tr, va, n_tok, tps, epochs); break
+        except Exception as e:                                                   # OOM, missing kernel, unsupported architecture, NaN
+            log("skip", name, type(e).__name__, str(e)[:300])
+        model = None; torch.cuda.empty_cache() if torch.cuda.is_available() else None
+    if chosen: break
 if not chosen: raise SystemExit("no candidate model was fast enough; raise time_budget_h or lower max_len")
 name, tok, model, tr, va, n_tok, tps, epochs = chosen
 
@@ -211,7 +215,7 @@ for r in [r for r in val_raw if r["meta"]["type"] in ("unit_build", "seed_part")
         ms = r["messages"]
         p = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in ms[:-1]) + "<|im_start|>assistant\n" + CFG["assistant_prefix"]
         ids = tok(p, return_tensors="pt", add_special_tokens=False).to(next(model.parameters()).device)
-        if ids["input_ids"].shape[1] > CFG["max_len"] - 128: continue
+        if ids["input_ids"].shape[1] > ML - 128: continue
         with torch.no_grad():
             out = model.generate(**ids, max_new_tokens=CFG["gen_tokens"], do_sample=False, pad_token_id=tok.pad_token_id)
         samples.append({"meta": r["meta"], "prompt_tail": ms[-2]["content"][-600:], "generated": tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=False),
@@ -265,13 +269,22 @@ def pick(args, key):
     return PRESETS[args.target][key] if v is None else v
 
 
+def dataset(args) -> str:
+    return args.dataset or PRESETS[args.target].get("dataset", "all")
+
+
+def data_slug(args) -> str:
+    return DATASETS[dataset(args)]["slug"]
+
+
 def slug(args) -> str:
-    return KERNEL_SLUG + ("" if args.target == "9b" else "-" + args.target)
+    return KERNEL_SLUG + ("" if args.target == "9b" else "-" + args.target) + ("-int" if dataset(args) == "integration" and args.target != "1b" else "")
 
 
 def config(args) -> dict:
     return {"models": [args.model] if args.model else PRESETS[args.target]["models"], "quant": PRESETS[args.target]["quant"],
-            "epochs": pick(args, "epochs"), "min_epochs": args.min_epochs, "max_len": args.max_len, "lora_r": pick(args, "lora_r"),
+            "epochs": pick(args, "epochs"), "min_epochs": args.min_epochs, "max_len": args.max_len or PRESETS[args.target].get("max_len", 4096), "train_file": DATASETS[dataset(args)]["train"],
+            "val_file": DATASETS[dataset(args)]["val"], "lora_r": pick(args, "lora_r"),
             "lr": pick(args, "lr"), "grad_accum": pick(args, "grad_accum"), "time_budget_h": args.time_budget_h,
             "drop_types": [], "always_types": ["gate_failure", "git_fix"], "assistant_prefix": "", "eval_rows": 60, "n_samples": 6, "gen_tokens": 1200}
 
@@ -290,21 +303,21 @@ def cmd_upload(args) -> None:
     stage = Path(args.work) / "dataset"
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
-    for n in ("prosper-all.clean.train.jsonl", "prosper-all.clean.val.jsonl"):
+    for n in (DATASETS[dataset(args)]["train"], DATASETS[dataset(args)]["val"]):
         if not (data / n).is_file():
-            sys.exit(f"{data / n} missing: run scripts/export_all_builds.py first")
+            sys.exit(f"{data / n} missing: run scripts/export_all_builds.py" + (" and scripts/export_integration.py" if dataset(args) == "integration" else "") + " first")
         shutil.copy2(data / n, stage / n)
     (stage / "dataset-metadata.json").write_text(json.dumps(
-        {"title": "Prosper train data", "id": f"{user}/{DATA_SLUG}", "licenses": [{"name": "other"}]}))
-    exists = subprocess.run([k, "datasets", "files", f"{user}/{DATA_SLUG}"], capture_output=True, text=True).returncode == 0
+        {"title": DATASETS[dataset(args)]["title"], "id": f"{user}/{data_slug(args)}", "licenses": [{"name": "other"}]}))
+    exists = subprocess.run([k, "datasets", "files", f"{user}/{data_slug(args)}"], capture_output=True, text=True).returncode == 0
     if args.dry_run:
-        print("dry run: would", "version" if exists else "create", f"{user}/{DATA_SLUG} from {stage}")
+        print("dry run: would", "version" if exists else "create", f"{user}/{data_slug(args)} from {stage}")
         return
     if exists:
         sh([k, "datasets", "version", "-p", str(stage), "-m", time.strftime("export %Y-%m-%d %H:%M")])
     else:
         sh([k, "datasets", "create", "-p", str(stage)])               # private by default
-    print(f"dataset: https://www.kaggle.com/datasets/{user}/{DATA_SLUG}")
+    print(f"dataset: https://www.kaggle.com/datasets/{user}/{data_slug(args)}")
 
 
 def cmd_train(args) -> None:
@@ -315,7 +328,7 @@ def cmd_train(args) -> None:
     write_kernel_src(kd, config(args))
     (kd / "kernel-metadata.json").write_text(json.dumps({
         "id": f"{user}/{slug(args)}", "title": "Prosper LoRA train" + ("" if args.target == "9b" else " " + args.target), "code_file": "train.py", "language": "python", "kernel_type": "script",
-        "is_private": "true", "enable_gpu": "true", "enable_tpu": "false", "enable_internet": "true", "dataset_sources": [f"{user}/{DATA_SLUG}"],
+        "is_private": "true", "enable_gpu": "true", "enable_tpu": "false", "enable_internet": "true", "dataset_sources": [f"{user}/{data_slug(args)}"],
         "competition_sources": [], "kernel_sources": [], "model_sources": []}, indent=1))
     if args.dry_run:
         print("dry run: kernel written to", kd)
@@ -360,7 +373,7 @@ def cmd_fetch(args) -> None:
 def cmd_smoke(args) -> None:
     """Run the notebook code here on a tiny model so formatting, masking and the loop are checked before a GPU is used."""
     cfg = config(args)
-    cfg.update(models=[args.smoke_model], max_len=1024, grad_accum=2, epochs=1, min_epochs=0, time_budget_h=0.2, smoke_steps=4,
+    cfg.update(models=[args.smoke_model], max_len=2048, grad_accum=2, epochs=1, min_epochs=0, time_budget_h=0.2, smoke_steps=4,
                eval_rows=4, n_samples=1, gen_tokens=32)
     work = Path(args.work) / "smoke"
     shutil.rmtree(work, ignore_errors=True)
@@ -379,11 +392,12 @@ def main() -> int:
     ap.add_argument("--work", default="./kaggle_work")
     ap.add_argument("--out", default="./kaggle_out")
     ap.add_argument("--accelerator", default="NvidiaTeslaT4", help="e.g. NvidiaTeslaT4, NvidiaL4, NvidiaTeslaA100, NvidiaH100, NvidiaRtxPro6000 (some need access)")
-    ap.add_argument("--target", choices=sorted(PRESETS), default="9b", help="9b: Qwen3.5-9B with 4-bit LoRA; 2b: Qwen3.5-2B, LoRA on fp16 weights")
+    ap.add_argument("--target", choices=sorted(PRESETS), default="9b", help="9b: Qwen3.5-9B with 4-bit LoRA; 2b: Qwen3.5-2B; 1b: Granite 4.0 1B, a specialist for integration units (LoRA on fp16 weights)")
+    ap.add_argument("--dataset", choices=sorted(DATASETS), help="all: every good record; integration: only integration units (scripts/export_integration.py). 1b defaults to integration")
     ap.add_argument("--model", help="force one model instead of the fallback list")
     ap.add_argument("--epochs", type=float)
     ap.add_argument("--min-epochs", type=float, default=1.0, help="skip a model that cannot do this many epochs in the budget")
-    ap.add_argument("--max-len", type=int, default=4096, help="training window; longer answers are split into parts, not cut")
+    ap.add_argument("--max-len", type=int, help="training window; longer answers are split into parts, not cut")
     ap.add_argument("--lora-r", type=int)
     ap.add_argument("--lr", type=float)
     ap.add_argument("--grad-accum", type=int)
