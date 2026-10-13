@@ -5,9 +5,10 @@ for p in $(ps -eo pid,args | awk '/[u]vicorn main:app/ {print $1}'); do kill -9 
 sleep 2
 cd "$BACKEND" && . "${PROSPER_VENV:-/tmp/pv}/bin/activate"
 export PROSPER_DEV_MODE=1 PROSPER_ASSET_GEN=1
-export PROSPER_STRONG_PROVIDER=hcn                      # the integration unit uses hcn when HCN_KEY was given
+export PROSPER_STRONG_PROVIDER=${STRONG_PROVIDER:-hcn}                      # the integration unit uses hcn when HCN_KEY was given
 export PROSPER_REPAIR_MODEL=${JULES_MODEL:-opencode/big-pickle}    # Jules. Keyless by default: TokenMix keys stop at 500 requests a day, and opencode hung on Mistral and NVIDIA (see README)
 [ -n "$JULES_KEY_PREFIX" ] && export PROSPER_REPAIR_KEY_VARS=$(grep -o '^'"$JULES_KEY_PREFIX"'_JULES_KEY_[0-9]*' .env | paste -sd,)
+[ -n "$STRONG_CHAIN" ] && export PROSPER_STRONG_CHAIN=$STRONG_CHAIN
 export PROSPER_REPAIR_RACERS=1 PROSPER_REPAIR_FALLBACK_MODELS=opencode/big-pickle
 export PROSPER_LLM_USAGE_LOG=/workspace/llm_usage.jsonl
 set -a; . ./.env; set +a
