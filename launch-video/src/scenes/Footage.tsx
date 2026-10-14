@@ -1,8 +1,8 @@
-import {AbsoluteFill, OffthreadVideo, Sequence, getStaticFiles, staticFile, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Img, OffthreadVideo, Sequence, getStaticFiles, staticFile, useCurrentFrame} from 'remotion';
 import {mono, sans} from '../fonts';
 import {colors} from '../theme';
 import {lin} from '../motion';
-import {footageFile, footageSlotFrames, footageTag, footageTitles} from '../footage';
+import {footageFile, footageSlotFrames, footageStills, footageTag, footageTitles} from '../footage';
 
 // Real clip if public/footage/clipN.mp4 exists, otherwise a labelled placeholder.
 const hasFile = (name: string) => getStaticFiles().some((f) => f.name === name);
@@ -14,6 +14,8 @@ const Slot = ({index}: {index: number}) => {
   const title = footageTitles[index] ?? `Game ${n}`;
   const tag = footageTag(index);
   const has = hasFile(file);
+  const still = footageStills[index];
+  const hasStill = !has && !!still && hasFile(still);
   const inT = lin(frame, 0, 5);
   // slow push in, alternating direction per slot
   const push = 1 + (frame / footageSlotFrames) * 0.04;
@@ -53,6 +55,17 @@ const Slot = ({index}: {index: number}) => {
               startFrom={20}
               muted
               style={{width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${push}) translateX(${drift}px)`}}
+            />
+          ) : hasStill ? (
+            <Img
+              src={staticFile(still)}
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                filter: 'contrast(1.05) saturate(1.1)',
+                transform: `scale(${1.02 + (frame / footageSlotFrames) * 0.07}) translateX(${drift}px)`,
+              }}
             />
           ) : (
             <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', fontFamily: mono, fontSize: 36, color: colors.muted}}>

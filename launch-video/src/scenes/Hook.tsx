@@ -1,8 +1,9 @@
-import {AbsoluteFill, interpolate, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame} from 'remotion';
 import {serif} from '../fonts';
 import {colors} from '../theme';
 import {CLAMP, lin, ramp} from '../motion';
 
+const STILLS = ['footage/stills/neon-racer-3d.jpg', 'footage/stills/meadow-platformer-3d.jpg', 'footage/stills/neon-arena-3d.jpg'];
 const LINE1 = 'Describe a game.';
 const LINE2 = 'Prosper builds it.';
 
@@ -13,7 +14,28 @@ export const Hook = () => {
   const line2 = ramp(frame, 66, 24);
   const out = lin(frame, 109, 16, 1, 0);
 
+  // Real games flicker behind the typed line, dim and soft, then settle on the third as the payoff line lands.
+  const idx = Math.min(2, Math.floor(frame / 40));
+  const local = frame - idx * 40;
+  const reveal = lin(frame, 66, 40, 0.22, 0.5);
+  const flick = idx === 2 ? reveal : lin(local, 0, 6, 0, 0.26) * lin(local, 32, 8, 1, 0.6);
+  const blur = idx === 2 ? lin(frame, 66, 40, 10, 3) : 12;
+
   return (
+    <AbsoluteFill>
+      <AbsoluteFill style={{opacity: flick * out}}>
+        <Img
+          src={staticFile(STILLS[idx])}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            filter: `blur(${blur}px) saturate(1.15)`,
+            transform: `scale(${1.08 + local * 0.0012})`,
+          }}
+        />
+      </AbsoluteFill>
+      <AbsoluteFill style={{background: 'radial-gradient(ellipse at center, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.78) 70%, #000 100%)'}} />
     <AbsoluteFill
       style={{
         alignItems: 'center',
@@ -53,6 +75,7 @@ export const Hook = () => {
       >
         {LINE2}
       </div>
+    </AbsoluteFill>
     </AbsoluteFill>
   );
 };
