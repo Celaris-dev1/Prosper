@@ -143,6 +143,7 @@ def main() -> int:
     ap.add_argument("--shard", type=int, default=0)
     ap.add_argument("--of", type=int, default=1)
     ap.add_argument("--samples", type=int, default=12, help="candidates per context")
+    ap.add_argument("--k-start", type=int, default=0, help="first sample number (use different ranges in parallel runs)")
     ap.add_argument("--per-key", type=int, default=3, help="concurrent calls per key")
     ap.add_argument("--out", required=True)
     ap.add_argument("--limit", type=int, default=0, help="stop after this many contexts (testing)")
@@ -167,7 +168,7 @@ def main() -> int:
         if p.exists() and f == "integration_unit.jsonl":
             for l in p.open():
                 seen.add(hashlib.sha1(re.sub(r"\s+", " ", json.loads(l)["messages"][-1]["content"]).encode()).hexdigest())
-    jobs = [(c, k) for c in ctxs for k in range(done.get(c["project"], 0), a.samples)]
+    jobs = [(c, k) for c in ctxs for k in range(max(a.k_start, done.get(c["project"], 0)), a.samples)]
     random.Random(7).shuffle(jobs)
     stats = {"jobs": len(jobs), "calls": 0, "failed_calls": 0, "accepted": 0, "rejected": 0, "repaired": 0, "duplicates": 0}
     print(f"shard {a.shard}/{a.of}: {len(ctxs)} contexts, {len(jobs)} jobs, {len(keys)} keys", flush=True)
