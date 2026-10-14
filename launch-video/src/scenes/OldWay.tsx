@@ -105,7 +105,7 @@ export const OldWay = () => {
           position: 'absolute',
           left: 0,
           right: 0,
-          top: 830,
+          top: 740,
           textAlign: 'center',
           fontFamily: serif,
           fontStyle: 'italic',

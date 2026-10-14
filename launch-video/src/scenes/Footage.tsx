@@ -2,7 +2,7 @@ import {AbsoluteFill, Img, OffthreadVideo, Sequence, getStaticFiles, staticFile,
 import {mono, sans} from '../fonts';
 import {colors} from '../theme';
 import {lin} from '../motion';
-import {footageFile, footageSlotFrames, footageStills, footageTag, footageTitles} from '../footage';
+import {footageFile, footageSlotLens, footageSlotStarts, footageStills, footageTag, footageTitles} from '../footage';
 
 // Real clip if public/footage/clipN.mp4 exists, otherwise a labelled placeholder.
 const hasFile = (name: string) => getStaticFiles().some((f) => f.name === name);
@@ -10,6 +10,7 @@ const hasFile = (name: string) => getStaticFiles().some((f) => f.name === name);
 const Slot = ({index}: {index: number}) => {
   const frame = useCurrentFrame();
   const n = index + 1;
+  const footageSlotFrames = footageSlotLens[index];
   const file = footageFile(n);
   const title = footageTitles[index] ?? `Game ${n}`;
   const tag = footageTag(index);
@@ -52,7 +53,7 @@ const Slot = ({index}: {index: number}) => {
           {has ? (
             <OffthreadVideo
               src={staticFile(file)}
-              startFrom={20}
+              startFrom={0}
               muted
               style={{width: '100%', height: '100%', objectFit: 'cover', transform: `scale(${push}) translateX(${drift}px)`}}
             />
@@ -81,7 +82,7 @@ const Slot = ({index}: {index: number}) => {
 export const Footage = () => (
   <AbsoluteFill>
     {footageTitles.map((_, i) => (
-      <Sequence key={i} from={i * footageSlotFrames} durationInFrames={footageSlotFrames}>
+      <Sequence key={i} from={footageSlotStarts[i]} durationInFrames={footageSlotLens[i]}>
         <Slot index={i} />
       </Sequence>
     ))}

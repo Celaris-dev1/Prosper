@@ -13,7 +13,8 @@ export const footageStills: string[] = [
 // 2D / 3D per slot, matching the clips above.
 export const footageKinds: ('2D' | '3D')[] = ['3D', '3D', '3D'];
 
-export const footageSlotFrames = 120; // three slots fill the 12 s scene (365 frames)
+export const footageSlotLens = [90, 137, 138]; // frames per slot; the three fill the 12 s scene (365 frames)
+export const footageSlotStarts = footageSlotLens.map((_, i) => footageSlotLens.slice(0, i).reduce((a, b) => a + b, 0));
 
 // Tag alternates 3D / 2D by slot index (slot 1 = 3D).
 export const footageTag = (index: number): '2D' | '3D' => footageKinds[index] ?? '2D';
