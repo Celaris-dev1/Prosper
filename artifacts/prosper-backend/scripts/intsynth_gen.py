@@ -106,7 +106,8 @@ def work(job, keys, out_ok, out_fix, seen, stats, key_i):
             stats["failed_calls"] += 1
         return
     gen = strip_fences(gen)
-    ok, problems = gate(gen, ctx["dep_files"])
+    units = [u["unit"] for u in ctx["deps"]]
+    ok, problems = gate(gen, ctx["dep_files"], units=units)
     meta = {"type": "integration_unit", "source": "intsynth", "project": ctx["project"], "unit": "integration_pass", "genre": ctx.get("genre"),
             "platform": ctx.get("platform"), "quality": "verified", "style": style, "temperature": temp, "model": MODEL}
     h = hashlib.sha1(re.sub(r"\s+", " ", gen).encode()).hexdigest()
@@ -128,7 +129,7 @@ def work(job, keys, out_ok, out_fix, seen, stats, key_i):
     if fixed is None:
         return
     fixed = strip_fences(fixed)
-    ok2, _ = gate(fixed, ctx["dep_files"])
+    ok2, _ = gate(fixed, ctx["dep_files"], units=units)
     if ok2:
         with _lock:
             stats["repaired"] += 1

@@ -70,7 +70,7 @@ def _balanced(code: str) -> bool:
 UNIT = "integration_pass"
 
 
-def gate(generated: str, dep_files: dict[str, str], require_entry: bool = True) -> tuple[bool, list[str]]:
+def gate(generated: str, dep_files: dict[str, str], require_entry: bool = True, units: list[str] | None = None, min_cover: float = 0.5) -> tuple[bool, list[str]]:
     """Return (ok, problems) for a generated integration unit written against the dependency files.
 
     Layout: every unit lives in its own folder, units/<unit>/<path>. dep_files is keyed "<unit>/<path>"; the integration unit's own
@@ -106,6 +106,14 @@ def gate(generated: str, dep_files: dict[str, str], require_entry: bool = True) 
                 head = what.split("{")[0].strip().rstrip(",").strip()
                 if head and not head.startswith("*") and head != "type" and not has_default:
                     problems.append(f"{path} default-imports {target} which has no default export")
+    if units:
+        used = set()
+        for path, code in blocks.items():
+            for m in IMPORT.finditer(code):
+                spec = m.group("path") or ""
+                used |= {u for u in units if f"/{u}/" in spec or spec.startswith(f"{u}/")}
+        if len(used) < min_cover * len(units):
+            problems.append(f"wires only {len(used)} of {len(units)} dependency units ({', '.join(sorted(set(units) - used)[:6])} missing)")
     if require_entry and not any(p.endswith(("main.ts", "main.js", "index.html")) for p in raw):
         problems.append("no entry file (main.ts / main.js / index.html)")
     return (not problems), problems
