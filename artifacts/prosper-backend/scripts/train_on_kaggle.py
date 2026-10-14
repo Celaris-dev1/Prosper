@@ -235,13 +235,19 @@ model.save_pretrained(f"{OUT}/adapter"); tok.save_pretrained(f"{OUT}/adapter")
 log("adapter saved")
 
 ev = {}
-try:
-    ev = trainer.evaluate(); log("eval", ev)
-except Exception as e: log("eval failed", e)
+try:                                                                  # Trainer.evaluate() needs outputs from compute_loss; a plain loop over the same loss does not
+    model.eval(); ls = []
+    with torch.no_grad():
+        for r in va[:CFG["eval_rows"]]:
+            b = collate([r], tok.pad_token_id)
+            ls.append(float(lm_loss(model, b["input_ids"].to(next(model.parameters()).device), b["labels"].to(next(model.parameters()).device),
+                                    b["attention_mask"].to(next(model.parameters()).device))))
+    ev = {"eval_loss": sum(ls) / max(1, len(ls)), "eval_rows": len(ls)}; log("eval", ev)
+except Exception as e: log("eval failed", type(e).__name__, str(e)[:200])
 
 samples = []
 model.eval(); model.config.use_cache = True
-for r in [r for r in val_raw if r["meta"]["type"] in ("unit_build", "seed_part")][:CFG["n_samples"]]:
+for r in [r for r in val_raw if r["meta"]["type"] in ("unit_build", "seed_part", "integration_unit", "integration_fix", "integration_repair")][:CFG["n_samples"]]:
     try:
         ms = r["messages"]
         p = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in ms[:-1]) + "<|im_start|>assistant\n" + CFG["assistant_prefix"]
