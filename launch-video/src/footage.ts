@@ -1,7 +1,7 @@
 // Footage slots shown in the 30-42s section, in order.
 // A slot plays public/footage/clipN.mp4 (N = slot number, 1-based) when that
 // file exists. Otherwise a dark placeholder with the title below is shown.
-export const footageTitles: string[] = ['Neon Racer', 'Meadow Run', 'Neon Arena'];
+export const footageTitles: string[] = ['Grand Prix', 'Meadow Run', 'Neon Arena'];
 
 // A still shown with a slow push-in when no clipN.mp4 exists for the slot.
 export const footageStills: string[] = [
