@@ -30,14 +30,15 @@ export const Numbers = () => {
 
       <div style={{marginTop: 64, display: 'flex', gap: 140, opacity: counterIn}}>
         {[
-          {v: stats.phaserPass, label: '2D games'},
-          {v: stats.threePass, label: '3D games'},
+          {v: stats.phaserPass, label: '2D games', wip: false},
+          {v: stats.threePass, label: '3D games', wip: true},
         ].map((it) => (
           <div key={it.label} style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6}}>
             <span style={{fontFamily: sans, fontSize: 190, fontWeight: 600, lineHeight: 1, color: colors.pass, fontVariantNumeric: 'tabular-nums'}}>
               {Math.round(interpolate(frame, [60, 140], [0, it.v], CLAMP))}%
             </span>
-            <span style={{fontFamily: mono, fontSize: 34, letterSpacing: '0.12em', color: colors.text2}}>{it.label} play-tested</span>
+            <span style={{fontFamily: mono, fontSize: 34, letterSpacing: '0.12em', color: colors.text2}}>{it.label} play</span>
+            <span style={{fontFamily: mono, fontSize: 24, letterSpacing: '0.16em', color: colors.amber, border: `1px solid ${colors.amber}`, borderRadius: 6, padding: '4px 12px', visibility: it.wip ? 'visible' : 'hidden'}}>WORK IN PROGRESS</span>
           </div>
         ))}
       </div>
