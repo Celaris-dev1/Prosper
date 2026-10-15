@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Merge the 2B training set v2: good rows of the old clean set + passed-build rows from the swarm workers + the verified
+integration rows (weighted up). Held-out games never appear in train.
+  python scripts/build_train_v2.py --out /workspace/training/v2
+"""
+from __future__ import annotations
+import argparse, collections, glob, gzip, json, random
+from pathlib import Path
+
+ALL = Path("/workspace/training/all")
+INTSYNTH = Path("/workspace/training/intsynth")
+WORKERS = Path(__file__).resolve().parents[1] / "swarm" / "results"
+GOOD = {"good", "verified"}
+PACK_CAP = 100          # pack_regression rows are about the pack tooling, not game writing
+INT_WEIGHT = 1          # verified integration rows once each: about a third of the mix, enough to teach the skill without starving unit writing
+
+
+def rows(path):
+    op = gzip.open if str(path).endswith("gz") else open
+    with op(path, "rt") as f:
+        for line in f:
+            try:
+                yield json.loads(line)
+            except Exception:
+                pass
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("--out", default="/workspace/training/v2"); ap.add_argument("--seed", type=int, default=7)
+    a = ap.parse_args(); rnd = random.Random(a.seed)
+    out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    seen, train, val, drop = set(), [], [], collections.Counter()
+
+    def take(r, dest, tag):
+        m = r.get("meta") or {}
+        rid = m.get("id") or hash(json.dumps(r["messages"], sort_keys=True))
+        if m.get("quality") not in GOOD: drop[f"{tag}:not good"] += 1; return
+        if m.get("type") in ("gate_failure", "repair"): drop[f"{tag}:{m.get('type')}"] += 1; return
+        if rid in seen: drop[f"{tag}:duplicate"] += 1; return
+        seen.add(rid); r["meta"]["set"] = tag; dest.append(r)
+
+    for r in rows(ALL / "prosper-all.clean.val.jsonl"): take(r, val, "old")
+    for r in rows(ALL / "prosper-all.clean.train.jsonl"): take(r, train, "old")
+    for w in sorted(glob.glob(str(WORKERS / "w*"))):
+        tr = Path(w) / "training"
+        for r in rows(tr / "prosper-2b.val.jsonl.gz"): take(r, val, "worker")
+        for r in rows(tr / "prosper-2b.train.jsonl.gz"): take(r, train, "worker")
+    int_train = list(rows(INTSYNTH / "prosper-intsynth.train.jsonl"))
+    for r in rows(INTSYNTH / "prosper-intsynth.val.jsonl"): take(r, val, "intsynth")
+    # cap the pack rows
+    packs = [r for r in train if r["meta"].get("type") == "pack_regression"]
+    rnd.shuffle(packs)
+    for r in packs[PACK_CAP:]: train.remove(r); drop["old:pack cap"] += 1
+    # held-out games never in train
+    held = {r["meta"].get("project") for r in val if r["meta"].get("project")}
+    before = len(train); train = [r for r in train if r["meta"].get("project") not in held]; drop["leak:held-out game"] += before - len(train)
+    int_train = [r for r in int_train if r["meta"].get("project") not in held]
+    for r in int_train:
+        for k in range(INT_WEIGHT): train.append(dict(r, meta=dict(r["meta"], set="intsynth", copy=k)))
+    rnd.shuffle(train)
+    for name, data in (("prosper-v2.train.jsonl", train), ("prosper-v2.val.jsonl", val)):
+        with open(out / name, "w") as f:
+            for r in data: f.write(json.dumps(r) + "\n")
+    summ = {"train": len(train), "val": len(val), "train_by_set": dict(collections.Counter(r["meta"].get("set") for r in train)),
+            "train_by_type": dict(collections.Counter(r["meta"].get("type") for r in train)),
+            "val_by_type": dict(collections.Counter(r["meta"].get("type") for r in val)), "dropped": dict(drop),
+            "held_out_games": len(held), "integration_weight": INT_WEIGHT, "pack_cap": PACK_CAP}
+    (out / "manifest.json").write_text(json.dumps(summ, indent=1)); print(json.dumps(summ, indent=1))
+
+
+if __name__ == "__main__":
+    main()
