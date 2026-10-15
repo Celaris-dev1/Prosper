@@ -13,6 +13,8 @@ INTSYNTH = Path("/workspace/training/intsynth")
 WORKERS = Path(__file__).resolve().parents[1] / "swarm" / "results"
 GOOD = {"good", "verified"}
 PACK_CAP = 100          # pack_regression rows are about the pack tooling, not game writing
+PICKS = Path(os.environ.get("TRAIN_PICKS", "/workspace/training/picks/prosper-picks.jsonl"))   # export_template_picks.py output: brief -> template/size/add-ons
+PICK_WEIGHT = 2
 LIBRARY_WEIGHT = {"template_skill": 3, "asset_kit": 3, "pack_module": 3, "addon": 3, "scaffold": 3, "seed_part": 2, "doc": 2}   # templates, skills, packs, assets: the pipeline leans on these first, so the model sees them more often
 CLEAN = os.environ.get("TRAIN_CLEAN", "1") != "0"     # TRAIN_CLEAN=0 reads prosper-all.* (everything, including rows touched by models the provider filter would drop)
 PFX = "prosper-all.clean" if CLEAN else "prosper-all"
@@ -60,6 +62,9 @@ def main():
     held = {r["meta"].get("project") for r in val if r["meta"].get("project")}
     before = len(train); train = [r for r in train if r["meta"].get("project") not in held]; drop["leak:held-out game"] += before - len(train)
     int_train = [r for r in int_train if r["meta"].get("project") not in held]
+    if PICKS.is_file():                                # template-picking rows: held-out games go to val, the rest to train (weighted)
+        for r in rows(PICKS):
+            (val if r["meta"].get("project") in held else train).extend([r] if r["meta"].get("project") in held else [dict(r, meta=dict(r["meta"], set="picks", copy=k)) for k in range(PICK_WEIGHT)])
     for r in int_train:
         for k in range(INT_WEIGHT): train.append(dict(r, meta=dict(r["meta"], set="intsynth", copy=k)))
     extra = []
