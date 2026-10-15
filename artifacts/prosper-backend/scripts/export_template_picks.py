@@ -67,11 +67,13 @@ def main():
                 sk = bs.find_build_skill(platform, genre, scale)
                 if sk is None: continue
                 slug = slug_of.get(sk.template_dir) or Path(sk.template_dir).name
-                fam = family_of(genre, desc)
-                adds = [{"id": x["id"], "options": x.get("opts") or {}} for x in select(fam, scale, desc, slug)]
+                same_family = bs.family_key(sk.platform, sk.genre) == bs.family_key(platform, genre, desc)
+                fam = family_of(sk.genre or genre, "")           # the TEMPLATE's family, not one guessed from the brief: the brief's guess put a breakout on the top-down-action add-ons
+                use = "start_from" if (sk.genre == genre or same_family) else "reference_only"   # a different-genre template only lends its boot and asset-loading shape
+                adds = [{"id": x["id"], "options": x.get("opts") or {}} for x in select(fam, scale, desc, slug)] if use == "start_from" else []
                 user = (f"Game: {title}\nGenre: {genre}\nEngine: {platform}\nOne line: {spec.get('one_liner', '')}\nDescription: {short(desc, 1500)}\n"
                         f"Size: {scale}\n\nTemplate catalogue:\n{cat_txt}")
-                ans = {"template": slug, "family": fam, "size": scale, "same_genre": bool(sk.genre == genre), "addons": adds}
+                ans = {"template": slug, "use": use, "family": fam, "size": scale, "addons": adds}
                 rows.append({"messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}, {"role": "assistant", "content": json.dumps(ans, indent=1)}],
                              "meta": {"type": "template_pick", "source": "harness_selection", "quality": "verified", "project": pid, "genre": genre, "platform": platform,
                                       "scale": scale, "real_scale": scale == real, "id": f"pick-{pid}-{scale}"}})

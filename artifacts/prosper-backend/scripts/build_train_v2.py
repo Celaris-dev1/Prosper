@@ -62,8 +62,9 @@ def main():
     held = {r["meta"].get("project") for r in val if r["meta"].get("project")}
     before = len(train); train = [r for r in train if r["meta"].get("project") not in held]; drop["leak:held-out game"] += before - len(train)
     int_train = [r for r in int_train if r["meta"].get("project") not in held]
-    if PICKS.is_file():                                # template-picking rows: held-out games go to val, the rest to train (weighted)
-        for r in rows(PICKS):
+    for pk in (PICKS, PICKS.with_name("prosper-asset-picks.jsonl")):
+        if not pk.is_file(): continue                                # template-picking rows: held-out games go to val, the rest to train (weighted)
+        for r in rows(pk):
             (val if r["meta"].get("project") in held else train).extend([r] if r["meta"].get("project") in held else [dict(r, meta=dict(r["meta"], set="picks", copy=k)) for k in range(PICK_WEIGHT)])
     for r in int_train:
         for k in range(INT_WEIGHT): train.append(dict(r, meta=dict(r["meta"], set="intsynth", copy=k)))
