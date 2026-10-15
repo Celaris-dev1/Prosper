@@ -106,7 +106,7 @@ def selftest():
 # ----------------------------------------------------------------------------- training (needs torch, torch_xla, transformers, peft)
 def main():
     PREFLIGHT = bool(os.environ.get("PROSPER_PREFLIGHT")) or bool(CFG.get("preflight"))      # first run proves the TPU path; set "preflight": false for the real run
-    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "torch==2.9.0", "torch_xla[tpu]==2.9.0", "-f", "https://storage.googleapis.com/libtpu-releases/index.html"])   # Kaggle's TPU image has JAX, not torch_xla
+    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "torch==2.9.0", "torch_xla==2.9.0", "libtpu==0.0.21.1"])      # the [tpu] extra pins libtpu 0.0.21, which PyPI does not carry; 0.0.21.1 is the nearest   # Kaggle's TPU image has JAX, not torch_xla
     log("torch_xla install exit code", r.returncode)
     for pkg in ("transformers", "peft", "accelerate"): subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", pkg])
     import torch, torch.nn.functional as F
