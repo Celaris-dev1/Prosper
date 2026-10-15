@@ -106,6 +106,8 @@ def selftest():
 # ----------------------------------------------------------------------------- training (needs torch, torch_xla, transformers, peft)
 def main():
     PREFLIGHT = bool(os.environ.get("PROSPER_PREFLIGHT")) or bool(CFG.get("preflight"))      # first run proves the TPU path; set "preflight": false for the real run
+    if PREFLIGHT:
+        import faulthandler; faulthandler.dump_traceback_later(1500, exit=True)       # a hung preflight ends after 25 min with every thread's stack in the log, instead of running for hours unseen
     r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "torch==2.9.0", "torch_xla==2.9.0", "libtpu==0.0.21.1"])      # the [tpu] extra pins libtpu 0.0.21, which PyPI does not carry; 0.0.21.1 is the nearest   # Kaggle's TPU image has JAX, not torch_xla
     log("torch_xla install exit code", r.returncode)
     subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "torchaudio", "torchvision", "torchao"])   # torchao 0.10 is too old for current transformers/peft     # built for the image's old torch; the swap to 2.9.0 broke their native library and transformers imports torchaudio
