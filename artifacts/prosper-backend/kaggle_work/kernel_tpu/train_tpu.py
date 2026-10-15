@@ -28,6 +28,7 @@ def load(path):
 def keep(r):
     m = r["meta"]
     if m["type"] in CFG["drop_types"]: return False
+    if m["type"] == "repair" and m.get("outcome") == "fixed": return True      # a repair that made the gate pass
     return m.get("quality") in CFG["good_quality"] or m["type"] in CFG["always_types"]     # 'verified' = integration rows that passed the current gate
 
 def _prompt(ms, extra=""):

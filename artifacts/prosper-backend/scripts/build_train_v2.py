@@ -7,7 +7,8 @@ from __future__ import annotations
 import argparse, collections, glob, gzip, json, random
 from pathlib import Path
 
-ALL = Path("/workspace/training/all")
+import os
+ALL = Path(os.environ.get("TRAIN_ALL", "/workspace/training/all"))     # TRAIN_ALL=/workspace/training/all2 for a fresh export_all_builds run
 INTSYNTH = Path("/workspace/training/intsynth")
 WORKERS = Path(__file__).resolve().parents[1] / "swarm" / "results"
 GOOD = {"good", "verified"}
@@ -34,7 +35,8 @@ def main():
     def take(r, dest, tag):
         m = r.get("meta") or {}
         rid = m.get("id") or hash(json.dumps(r["messages"], sort_keys=True))
-        if m.get("quality") not in GOOD: drop[f"{tag}:not good"] += 1; return
+        fixed_repair = m.get("type") == "repair" and m.get("outcome") == "fixed"      # the fix made the gate pass; the project may still be weak overall
+        if m.get("quality") not in GOOD and not fixed_repair: drop[f"{tag}:not good"] += 1; return
         if m.get("type") == "gate_failure": drop[f"{tag}:gate_failure"] += 1; return   # gate_failure answers are mostly "no repair recorded"; repair rows only pass the quality check when the fix worked
         if rid in seen: drop[f"{tag}:duplicate"] += 1; return
         seen.add(rid); r["meta"]["set"] = tag; dest.append(r)

@@ -28,6 +28,7 @@ def load(path):
 def keep(r):
     m = r["meta"]
     if m["type"] in CFG["drop_types"]: return False
+    if m["type"] == "repair" and m.get("outcome") == "fixed": return True      # a repair that made the gate pass
     return m.get("quality") in ("good", "verified") or m["type"] in CFG["always_types"]      # "verified" = integration rows; "good" alone silently dropped all of them
 
 train_raw = [r for r in load(find(CFG["train_file"])) if keep(r)]
