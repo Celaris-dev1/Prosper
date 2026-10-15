@@ -1,5 +1,5 @@
 import {AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
-import {sans} from '../fonts';
+import {mono, sans, serif} from '../fonts';
 import {colors} from '../theme';
 import {CLAMP, lin, ramp} from '../motion';
 
@@ -8,6 +8,8 @@ const WINDOWS = [
   {label: '3D modeler', x: 90, y: -80, rot: 4},
   {label: 'Asset store', x: -50, y: 40, rot: -3},
   {label: 'Shader graph', x: 140, y: 60, rot: 7},
+  {label: 'Rigging', x: -230, y: 70, rot: 5},
+  {label: 'Physics', x: 230, y: -20, rot: -5},
   {label: 'Build settings', x: 0, y: -10, rot: -1},
 ];
 
@@ -75,6 +77,8 @@ export const OldWay = () => {
   const frame = useCurrentFrame();
   const pile = lin(frame, 96, 34, 0, 1);
   const caption = ramp(frame, 40, 26);
+  // A week counter that keeps ticking while nothing plays.
+  const week = 1 + Math.floor(lin(frame, 14, 84, 0, 7));
   return (
     <AbsoluteFill style={{filter: `blur(${pile * 14}px)`, opacity: 1 - pile}}>
       {WINDOWS.map((_, i) => (
@@ -85,13 +89,32 @@ export const OldWay = () => {
           position: 'absolute',
           left: 0,
           right: 0,
-          top: 880,
+          top: 84,
           textAlign: 'center',
-          fontFamily: sans,
+          fontFamily: mono,
+          fontSize: 40,
+          letterSpacing: '0.2em',
+          color: colors.amber,
+          opacity: ramp(frame, 10, 14) * (1 - pile),
+        }}
+      >
+        WEEK {week}
+      </div>
+      <div
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          top: 740,
+          textAlign: 'center',
+          fontFamily: serif,
+          fontStyle: 'italic',
           fontWeight: 400,
-          fontSize: 44,
-          color: colors.text2,
+          fontSize: 88,
+          lineHeight: 1.05,
+          color: colors.text,
           opacity: caption * (1 - pile),
+          transform: `translateY(${(1 - caption) * 14}px)`,
         }}
       >
         Weeks of tools before anything plays.

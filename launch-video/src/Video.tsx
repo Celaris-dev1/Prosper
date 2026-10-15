@@ -10,6 +10,7 @@ import {Footage} from './scenes/Footage';
 import {Numbers} from './scenes/Numbers';
 import {Ownership} from './scenes/Ownership';
 import {End} from './scenes/End';
+import {Captions} from './Captions';
 
 // Scene timing in frames at 30 fps (1800 total = 60 s).
 // Each scene starts on a beat of the 103.4 BPM bed (public/audio/beats.json).
@@ -57,6 +58,7 @@ export const ProsperLaunch = () => {
       <Sequence from={SCENES.end.from} durationInFrames={SCENES.end.dur}>
         <End />
       </Sequence>
+      <Captions />
       {audio.bed ? <Audio src={audio.bed} volume={1} /> : null}
     </AbsoluteFill>
   );

@@ -4,34 +4,12 @@ import {colors} from '../theme';
 import {CLAMP, lin, ramp} from '../motion';
 import {stats} from '../stats';
 
-const Placeholder = () => (
-  <span
-    style={{
-      marginLeft: 18,
-      padding: '6px 12px',
-      border: `1px solid ${colors.amber}`,
-      borderRadius: 6,
-      fontFamily: mono,
-      fontSize: 20,
-      letterSpacing: '0.14em',
-      color: colors.amber,
-      verticalAlign: 'middle',
-    }}
-  >
-    PLACEHOLDER
-  </span>
-);
-
 export const Numbers = () => {
   const frame = useCurrentFrame();
   const out = lin(frame, 206, 34, 1, 0);
   const headline = ramp(frame, 0, 26);
   const counterIn = ramp(frame, 40, 24);
-  const counter = stats.passed === null
-    ? '—'
-    : String(Math.round(interpolate(frame, [70, 150], [0, stats.passed], CLAMP)));
   const line = ramp(frame, 150, 30);
-  const median = ramp(frame, 96, 24);
 
   return (
     <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', opacity: out}}>
@@ -50,45 +28,24 @@ export const Numbers = () => {
         {stats.builds} builds.
       </div>
 
-      <div
-        style={{
-          marginTop: 56,
-          display: 'flex',
-          alignItems: 'baseline',
-          gap: 24,
-          opacity: counterIn,
-          fontFamily: sans,
-        }}
-      >
-        {stats.passed === null ? (
-          <span style={{fontFamily: serif, fontStyle: 'italic', fontSize: 180, lineHeight: 1, color: colors.text}}>—</span>
-        ) : (
-          <span style={{fontFamily: sans, fontSize: 180, fontWeight: 600, lineHeight: 1, color: colors.pass, fontVariantNumeric: 'tabular-nums'}}>
-            {counter}
-          </span>
-        )}
-        <span style={{fontSize: 56, fontWeight: 400, color: colors.text2}}>passed</span>
-        {stats.passed === null ? <Placeholder /> : null}
+      <div style={{marginTop: 64, display: 'flex', gap: 140, opacity: counterIn}}>
+        {[
+          {v: stats.phaserPass, label: '2D games', wip: false},
+          {v: stats.threePass, label: '3D games', wip: true},
+        ].map((it) => (
+          <div key={it.label} style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6}}>
+            <span style={{fontFamily: sans, fontSize: 190, fontWeight: 600, lineHeight: 1, color: colors.pass, fontVariantNumeric: 'tabular-nums'}}>
+              {Math.round(interpolate(frame, [60, 140], [0, it.v], CLAMP))}%
+            </span>
+            <span style={{fontFamily: mono, fontSize: 34, letterSpacing: '0.12em', color: colors.text2}}>{it.label} play</span>
+            <span style={{fontFamily: mono, fontSize: 24, letterSpacing: '0.16em', color: colors.amber, border: `1px solid ${colors.amber}`, borderRadius: 6, padding: '4px 12px', visibility: it.wip ? 'visible' : 'hidden'}}>WORK IN PROGRESS</span>
+          </div>
+        ))}
       </div>
 
       <div
         style={{
-          marginTop: 28,
-          display: 'flex',
-          alignItems: 'center',
-          fontFamily: mono,
-          fontSize: 34,
-          color: colors.muted,
-          opacity: median,
-        }}
-      >
-        median build: {stats.medianMinutes === null ? '—' : `${stats.medianMinutes} min`}
-        {stats.medianMinutes === null ? <Placeholder /> : null}
-      </div>
-
-      <div
-        style={{
-          marginTop: 96,
+          marginTop: 80,
           fontFamily: serif,
           fontStyle: 'italic',
           fontSize: 58,
