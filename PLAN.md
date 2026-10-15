@@ -301,3 +301,13 @@ Rules: ship date fixed, scope flexes. Three weeks building, one week hardening. 
 
 No dates are promised for either engine. These estimates are not measured: a template batch of about ten takes one to two days; Godot export,
 gate and three templates three to five days (needs the binary); the plugins one to two weeks each.
+
+---
+
+## 15. Billing and sales changes (parked on 2026-10-15; not started, not for the 10-20 launch unless the owner says so)
+
+1. **Paystack: switch from test to live.** Owner enters the live keys in the activation service's environment (never in git or chat). Today the account accepts only naira, so a dollar charge is refused (`Docs/OWNER-LICENSING.md`, "Card payments (Paystack)"). Check this before going live. Test one real small payment end to end, then refund it.
+2. **Download first, pay at activation.** The site stops asking for payment before the download. People download the build for their system, then buy their PIN when they want to activate. Needs: site download buttons without checkout, the in-app activation screen linking to checkout, and a decision on what an unactivated build can do (a limited trial, or nothing until activated).
+3. **Team subscription, 5 seats.** One purchase, five seats. Needs: a seat count on the licence, the activation service counting activations per licence and refusing the sixth, a way for the owner of the team licence to release a seat, and a price and renewal rule (Paystack subscription plan).
+
+Open questions: trial behaviour for item 2; seat transfer and release rules and the team price for item 3; whether the one-off PIN and the subscription both stay on sale.
