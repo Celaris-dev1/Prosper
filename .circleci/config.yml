@@ -1,0 +1,121 @@
+# Customer release on CircleCI (port of .github/workflows/release.yml).
+# A compiled build only runs on the OS, CPU and Python minor version it was built with, so each system is its own job.
+# Needs one project environment variable for a real release: PROSPER_CONTENT_KEY_B64 (the owner's 32-byte template key, base64).
+# Without it the build runs with a throwaway key; that output must not be shipped.
+version: 2.1
+
+orbs:
+  win: circleci/windows@5.0
+
+parameters:
+  version:
+    type: string
+    default: "0.1.0-test"
+  build-linux:
+    type: boolean
+    default: false
+  build-windows:
+    type: boolean
+    default: false
+  build-mac:
+    type: boolean
+    default: false
+
+commands:
+  build-and-test:
+    parameters:
+      pip:
+        type: string
+        default: python
+    steps:
+      - checkout
+      - run:
+          name: Build the web interface
+          shell: bash
+          working_directory: artifacts/prosper-backend/prosper-ui-src/artifacts/prosper-ui
+          environment: { PORT: "5173", BASE_PATH: "/" }
+          command: |
+            npm install -g pnpm@9
+            pnpm install --frozen-lockfile=false
+            pnpm run build
+      - run:
+          name: Python packages and the compiler
+          shell: bash
+          working_directory: artifacts/prosper-backend
+          command: |
+            <<parameters.pip>> -m pip install --upgrade pip
+            <<parameters.pip>> -m pip install -r requirements.txt
+            <<parameters.pip>> -m pip install cython setuptools wheel
+      - run:
+          name: Write the template key (outside the repository)
+          shell: bash
+          command: |
+            <<parameters.pip>> - <<'PY'
+            import base64, os, pathlib, secrets, tempfile
+            p = pathlib.Path(tempfile.gettempdir()) / "content_key.bin"
+            k = os.environ.get("PROSPER_CONTENT_KEY_B64")
+            if k:
+                raw = base64.b64decode(k)
+                assert len(raw) == 32, "PROSPER_CONTENT_KEY_B64 must decode to 32 bytes"
+                print("using the project's template key")
+            else:
+                raw = secrets.token_bytes(32)
+                print("WARNING: PROSPER_CONTENT_KEY_B64 is not set: TEST build with a throwaway template key. Do not ship it.")
+            p.write_bytes(raw)
+            print("PROSPER_CONTENT_KEY_PATH=" + str(p), file=open(os.environ["BASH_ENV"], "a"))
+            PY
+      - run:
+          name: Build the release
+          shell: bash
+          working_directory: artifacts/prosper-backend
+          command: <<parameters.pip>> scripts/build_release.py --out "$HOME/release" --version "<< pipeline.parameters.version >>" --jobs 4
+      - run:
+          name: Smoke test the built release
+          shell: bash
+          working_directory: artifacts/prosper-backend
+          command: <<parameters.pip>> scripts/release_smoke.py "$HOME/release/prosper"
+      - store_artifacts:
+          path: ~/release
+          destination: release
+
+jobs:
+  linux:
+    docker: [{ image: "cimg/python:3.12-node" }]
+    resource_class: large
+    steps:
+      - build-and-test:
+          pip: python
+  windows:
+    executor: { name: win/default, size: large }
+    steps:
+      - run: { name: Python 3.12 and pnpm, shell: bash.exe, command: "choco install -y python312 nodejs-lts" }
+      - build-and-test:
+          pip: "/c/Python312/python.exe"
+  mac:
+    macos: { xcode: "26.0.0" }
+    resource_class: m4pro.medium
+    steps:
+      - run: { name: Python 3.12 and Node, command: "brew install python@3.12 node@20 && echo 'export PATH=\"/opt/homebrew/opt/node@20/bin:/opt/homebrew/opt/python@3.12/libexec/bin:$PATH\"' >> $BASH_ENV" }
+      - build-and-test:
+          pip: python3.12
+      - run:
+          name: Test the Mac installer
+          command: |
+            T="$HOME/mactest"; rm -rf "$T"; mkdir -p "$T"
+            PROSPER_NO_OPEN=1 PROSPER_APPS_DIR="$T/Applications" PROSPER_BIN_DIR="$T/bin" sh "$HOME/release/prosper/scripts/macos/install.sh"
+            test -x "$T/Applications/Prosper.app/Contents/MacOS/Prosper"
+            test -f "$T/Applications/Prosper.app/Contents/Info.plist"
+            test -f "$T/Applications/Prosper.app/Contents/Resources/Prosper.icns"
+            test -x "$T/bin/prosper"
+            plutil -lint "$T/Applications/Prosper.app/Contents/Info.plist"
+
+workflows:
+  release-linux:
+    when: << pipeline.parameters.build-linux >>
+    jobs: [linux]
+  release-windows:
+    when: << pipeline.parameters.build-windows >>
+    jobs: [windows]
+  release-mac:
+    when: << pipeline.parameters.build-mac >>
+    jobs: [mac]
