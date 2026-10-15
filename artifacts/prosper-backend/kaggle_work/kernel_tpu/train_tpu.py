@@ -10,7 +10,7 @@ import glob, json, math, os, random, re, subprocess, sys, time
 CFG = json.loads(r"""{"models": ["Qwen/Qwen3.5-2B-Base", "Qwen/Qwen3-1.7B-Base"], "train_file": "prosper-v2.train.jsonl", "val_file": "prosper-v2.val.jsonl",
 "buckets": [2048, 4096, 8192], "max_len": 8192, "epochs": 2.0, "lr": 0.0002, "lora_r": 64, "micro_batch": 8, "grad_accum": 4, "warmup_frac": 0.03,
 "grad_ckpt": true, "time_budget_h": 8.0, "save_every_steps": 25, "eval_rows": 60, "good_quality": ["good", "verified"],
-"always_types": ["gate_failure", "git_fix"], "drop_types": ["gate_failure_unused"], "loss_chunk": 2048}""")
+"always_types": ["gate_failure", "git_fix"], "drop_types": ["gate_failure_unused"], "loss_chunk": 2048, "preflight": true}""")
 T0 = time.time()
 OUT = os.environ.get("PROSPER_OUT", "/kaggle/working")
 DATA = os.environ.get("PROSPER_DATA_DIR", "/kaggle/input")
@@ -105,7 +105,7 @@ def selftest():
 
 # ----------------------------------------------------------------------------- training (needs torch, torch_xla, transformers, peft)
 def main():
-    PREFLIGHT = bool(os.environ.get("PROSPER_PREFLIGHT"))
+    PREFLIGHT = bool(os.environ.get("PROSPER_PREFLIGHT")) or bool(CFG.get("preflight"))      # first run proves the TPU path; set "preflight": false for the real run
     for pkg in ("transformers", "peft", "accelerate"): subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", pkg])
     import torch, torch.nn.functional as F
     import torch_xla.core.xla_model as xm, torch_xla.runtime as xr, torch_xla.distributed.spmd as xs
