@@ -35,7 +35,7 @@ def main():
         m = r.get("meta") or {}
         rid = m.get("id") or hash(json.dumps(r["messages"], sort_keys=True))
         if m.get("quality") not in GOOD: drop[f"{tag}:not good"] += 1; return
-        if m.get("type") in ("gate_failure", "repair"): drop[f"{tag}:{m.get('type')}"] += 1; return
+        if m.get("type") == "gate_failure": drop[f"{tag}:gate_failure"] += 1; return   # gate_failure answers are mostly "no repair recorded"; repair rows only pass the quality check when the fix worked
         if rid in seen: drop[f"{tag}:duplicate"] += 1; return
         seen.add(rid); r["meta"]["set"] = tag; dest.append(r)
 
