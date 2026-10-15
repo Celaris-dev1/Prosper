@@ -41,7 +41,7 @@ sys.path.insert(0, str(ROOT))
 INCLUDE_DIRS = ["core", "routes", "conductor", "memory", "addons", "agent", "contracts", "packs", "scaffolds", "tools", "swarm"]
 INCLUDE_FILES = ["main.py", "config.py", "mcp_server.py", "Install Prosper.bat", "Install Prosper.command"]
 SKIP_DIR_NAMES = {"__pycache__", "tests", "node_modules", ".git", ".venv", "data", "build", "dist", ".pytest_cache"}
-SKIP_SUFFIXES = {".pyc", ".pyo", ".db", ".db-shm", ".db-wal", ".log", ".env", ".bak"}
+SKIP_SUFFIXES = {".pyc", ".pyo", ".db", ".db-shm", ".db-wal", ".log", ".env", ".bak", ".jsonl"}   # .jsonl: swarm run output, never customer files (verify() rejects it too)
 OWNER_ONLY = {Path("core/activation_server.py"), Path("core/release_stamp.py")}   # the licence service and the stamping tool stay with the owner
 KEEP_PY = {Path("scripts/prosper_launcher.py")}             # the launcher must stay readable Python: it starts everything else
 MIN_STRING = 80                                             # plain strings at least this long get encrypted
