@@ -85,7 +85,7 @@ SYSTEM_UNIT = "You are Prosper's unit builder. Given a game spec and one unit of
 def game_ctx(g: Path) -> dict:
     """Build an integration context from a game folder: spec.json plus units/<unit>/<files> written by the agent."""
     spec = json.loads((g / "spec.json").read_text()); dep_files, deps = {}, []
-    for ud in sorted(p for p in (g / "units").iterdir() if p.is_dir()):
+    for ud in sorted(p for p in (g / "units").iterdir() if p.is_dir() and p.name != "integration_pass"):
         files = {str(p.relative_to(ud)).replace("\\", "/"): p.read_text(errors="replace") for p in sorted(ud.rglob("*")) if p.is_file() and p.suffix in CODE_EXT + (".json", ".md")}
         files = {p: c for p, c in files.items() if p not in SKIP_PATHS}
         dep_files.update({f"{ud.name}/{p}": c for p, c in files.items()})
