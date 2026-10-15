@@ -49,11 +49,35 @@ Batch 1 ran before the integration-unit fixes and is not comparable to the later
 
 189 distinct project ids across the workspace, the verification set, the swarm results and the training exports (counted 2026-10-14). Builds still running in worker sessions are not exported yet, so the true total is somewhat higher.
 
+## Head-to-head (run 2026-10-10, 10 briefs: 5 2D, 5 3D)
+
+Same ten briefs given to each entry. Last recorded state is 2026-10-10 18:10; retries for the slow entries were still running after that and are not included.
+
+| Entry | Games made | Games that run | Time per game |
+|---|---|---|---|
+| Prosper, templates on | 10/10 | 10/10, no console errors | 16 to 102 s |
+| Claude Code (Sonnet 5.5) | 10/10 | 10/10 | about 40 s |
+| OhMyGame (Sonnet 4.6) | 6/10 | 3 (b01, b07, b10); b01 and b07 menu only | 2 to 30 min |
+| OpenGame (Sonnet 4.6) | 8/10 | 2, both menus only (b05, b07) | 4.5 to 17 min |
+| Prosper, raw pipeline, no templates (Sonnet 4.6) | 0/10 | none | 4 builds hit the 60 min cap |
+
+What the numbers do show:
+- Prosper's template-first path is the fastest, and its games are the best looking of the five.
+- Claude Code made ten games that all play, but they look plainer than the Prosper templates.
+- OpenGame and OhMyGame were the weakest. Most of their games broke. Some outputs are unbuilt source projects, so I rebuilt the two buildable ones; both still failed (OpenGame b08 imports Phaser without declaring it; OhMyGame b02 asks for an npm package that does not exist).
+- OpenGame used up to 6.8 M tokens for one game, and OhMyGame's runs exited with code 1 on every game. Token counts are not comparable across entries (OpenGame's are cumulative, OhMyGame's are context size).
+
+What the numbers do not show, and must not be claimed:
+- **"Prosper beats Claude Code."** The ten Prosper template games are stock templates with one model call each, so they measure the template library, not the generation pipeline. Nobody has judged the sets blind against each other with one rubric.
+- **How good the raw pipeline is.** The raw run never got a fair attempt: it hit the Vyce four-request limit, then two keys ran out of balance, then the hcn channel began failing. Zero playable raw builds measures that setup, not the pipeline.
+- **A like-for-like model.** Claude Code ran on Sonnet 5.5, the others on Sonnet 4.6.
+- Prosper ran with the dev licence switch set (`PROSPER_SKIP_LICENSE=1`).
+
 ## What is not in this report
 
-- The head-to-head benchmark against other tools (10 briefs, 5 entries) has no results yet. Do not claim a comparison.
-- Human playtesting: the 2D games from the draft were played by the owner; the 3D games were judged by the headless gate and screenshots only.
-- Per-tester cost, provider speed and the pipeline bugs fixed: see `BENCHMARK-prelaunch.md`. They were measured on the 10-04 run and have not been re-measured.
+- A blind, single-rubric quality judgement across the five entries (started, then stopped).
+- Human playtesting: the owner played the draft's 2D games; the 3D games were judged only by the headless gate and screenshots.
+- Per-tester cost, provider speed and the pipeline bugs fixed: see `BENCHMARK-prelaunch.md`. They were measured on the 10-04 run and not re-measured.
 
 ## Honest summary for the launch post
 
