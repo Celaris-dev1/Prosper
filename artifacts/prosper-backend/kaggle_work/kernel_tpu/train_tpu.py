@@ -108,8 +108,9 @@ def main():
     PREFLIGHT = bool(os.environ.get("PROSPER_PREFLIGHT")) or bool(CFG.get("preflight"))      # first run proves the TPU path; set "preflight": false for the real run
     r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "torch==2.9.0", "torch_xla==2.9.0", "libtpu==0.0.21.1"])      # the [tpu] extra pins libtpu 0.0.21, which PyPI does not carry; 0.0.21.1 is the nearest   # Kaggle's TPU image has JAX, not torch_xla
     log("torch_xla install exit code", r.returncode)
-    subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "torchaudio", "torchvision"])     # built for the image's old torch; the swap to 2.9.0 broke their native library and transformers imports torchaudio
+    subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "torchaudio", "torchvision", "torchao"])   # torchao 0.10 is too old for current transformers/peft     # built for the image's old torch; the swap to 2.9.0 broke their native library and transformers imports torchaudio
     for pkg in ("transformers", "peft", "accelerate"): subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", pkg])
+    os.environ["PJRT_DEVICE"] = "TPU"                                   # torch_xla falls back to CPU unless told (the first run saw 1 CPU device)
     import torch, torch.nn.functional as F
     import torch_xla.core.xla_model as xm, torch_xla.runtime as xr, torch_xla.distributed.spmd as xs
     from torch_xla.distributed.spmd import Mesh
