@@ -107,9 +107,14 @@ def cmd_game_prompts(a):
     print(len(c["deps"]), "dependency units:", [d["unit"] for d in c["deps"]], "->", a.samples, "prompts in", g / "prompts")
 
 
+def norm_prefix(t: str) -> str:
+    """Agents often start block paths with integration_pass/, but the gate adds that folder itself."""
+    return re.sub(r"(?m)^(=== )(?:integration_pass/)+", r"\1", t)
+
+
 def cmd_check_game(a):
     g = Path(a.dir) / "games" / a.game; c = json.loads((g / "ctx.json").read_text())
-    txt = strip_fences((g / "answers" / f"{a.game}__{a.k}{a.suffix}.txt").read_text())
+    txt = norm_prefix(strip_fences((g / "answers" / f"{a.game}__{a.k}{a.suffix}.txt").read_text()))
     ok, problems = gate(txt, c["dep_files"], units=[u["unit"] for u in c["deps"]])
     print("OK" if ok else "FAILED:\n" + "\n".join(f"- {p}" for p in problems[:12]))
 
@@ -124,7 +129,7 @@ def cmd_collect_games(a):
                 name = pf.stem; ans = g / "answers" / f"{name}.txt"
                 if not ans.exists(): continue
                 system, user = pf.read_text().split("\n\n=====\n\n", 1); user = user.rstrip("\n")
-                gen = strip_fences(ans.read_text()); ok, problems = gate(gen, c["dep_files"], units=units)
+                gen = norm_prefix(strip_fences(ans.read_text())); ok, problems = gate(gen, c["dep_files"], units=units)
                 meta = {"type": "integration_unit", "source": "intsynth_claude_game", "project": c["project"], "unit": "integration_pass", "genre": c["genre"],
                         "platform": c["platform"], "quality": "verified", "model": a.model}
                 h = hashlib.sha1(re.sub(r"\s+", " ", gen).encode()).hexdigest()
@@ -134,7 +139,7 @@ def cmd_collect_games(a):
                     fo.write(json.dumps({"messages": [{"role": "system", "content": system}, {"role": "user", "content": user}, {"role": "assistant", "content": gen}], "meta": meta}) + "\n"); continue
                 fx = g / "answers" / f"{name}.fixed.txt"
                 if not fx.exists(): n_bad += 1; continue
-                fixed = strip_fences(fx.read_text()); ok2, _ = gate(fixed, c["dep_files"], units=units)
+                fixed = norm_prefix(strip_fences(fx.read_text())); ok2, _ = gate(fixed, c["dep_files"], units=units)
                 if not ok2: n_bad += 1; continue
                 fix_user = (user + "\n\nYour previous attempt is below. It FAILED the import check with these problems:\n" + "\n".join(f"- {p}" for p in problems[:12])
                             + "\n\nPrevious attempt:\n" + gen + "\n\nWrite the corrected integration unit. Output the full set of file blocks again.")
