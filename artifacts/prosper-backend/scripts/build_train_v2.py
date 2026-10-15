@@ -13,6 +13,9 @@ INTSYNTH = Path("/workspace/training/intsynth")
 WORKERS = Path(__file__).resolve().parents[1] / "swarm" / "results"
 GOOD = {"good", "verified"}
 PACK_CAP = 100          # pack_regression rows are about the pack tooling, not game writing
+LIBRARY_WEIGHT = {"template_skill": 3, "asset_kit": 3, "pack_module": 3, "addon": 3, "scaffold": 3, "seed_part": 2, "doc": 2}   # templates, skills, packs, assets: the pipeline leans on these first, so the model sees them more often
+CLEAN = os.environ.get("TRAIN_CLEAN", "1") != "0"     # TRAIN_CLEAN=0 reads prosper-all.* (everything, including rows touched by models the provider filter would drop)
+PFX = "prosper-all.clean" if CLEAN else "prosper-all"
 INT_WEIGHT = 1          # verified integration rows once each: about a third of the mix, enough to teach the skill without starving unit writing
 
 
@@ -41,8 +44,8 @@ def main():
         if rid in seen: drop[f"{tag}:duplicate"] += 1; return
         seen.add(rid); r["meta"]["set"] = tag; dest.append(r)
 
-    for r in rows(ALL / "prosper-all.clean.val.jsonl"): take(r, val, "old")
-    for r in rows(ALL / "prosper-all.clean.train.jsonl"): take(r, train, "old")
+    for r in rows(ALL / f"{PFX}.val.jsonl"): take(r, val, "old")
+    for r in rows(ALL / f"{PFX}.train.jsonl"): take(r, train, "old")
     for w in sorted(glob.glob(str(WORKERS / "w*"))):
         tr = Path(w) / "training"
         for r in rows(tr / "prosper-2b.val.jsonl.gz"): take(r, val, "worker")
@@ -59,6 +62,10 @@ def main():
     int_train = [r for r in int_train if r["meta"].get("project") not in held]
     for r in int_train:
         for k in range(INT_WEIGHT): train.append(dict(r, meta=dict(r["meta"], set="intsynth", copy=k)))
+    extra = []
+    for r in train:                                    # library rows (templates, skills, packs, assets) are repeated, see LIBRARY_WEIGHT
+        for k in range(1, LIBRARY_WEIGHT.get(r["meta"].get("type"), 1)): extra.append(dict(r, meta=dict(r["meta"], copy=k)))
+    train += extra
     rnd.shuffle(train)
     for name, data in (("prosper-v2.train.jsonl", train), ("prosper-v2.val.jsonl", val)):
         with open(out / name, "w") as f:
@@ -66,7 +73,7 @@ def main():
     summ = {"train": len(train), "val": len(val), "train_by_set": dict(collections.Counter(r["meta"].get("set") for r in train)),
             "train_by_type": dict(collections.Counter(r["meta"].get("type") for r in train)),
             "val_by_type": dict(collections.Counter(r["meta"].get("type") for r in val)), "dropped": dict(drop),
-            "held_out_games": len(held), "integration_weight": INT_WEIGHT, "pack_cap": PACK_CAP}
+            "held_out_games": len(held), "integration_weight": INT_WEIGHT, "library_weight": LIBRARY_WEIGHT, "clean_only": CLEAN, "pack_cap": PACK_CAP}
     (out / "manifest.json").write_text(json.dumps(summ, indent=1)); print(json.dumps(summ, indent=1))
 
 
