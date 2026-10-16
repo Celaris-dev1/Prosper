@@ -38,13 +38,14 @@ def main() -> int:
     val_games = set(games[:max(1, int(len(games) * a.val_games))])
     report, final = {}, defaultdict(list)
     for kind, cap in (("integration_unit", a.cap_unit), ("integration_fix", a.cap_fix)):
-        rows = [json.loads(l) for f in sorted(glob.glob(f"{a.runs}/*/{kind}.jsonl")) for l in open(f)]
+        rows = [json.loads(l) for f in sorted(glob.glob(f"{a.runs}/*/{kind}.jsonl") + glob.glob(f"{a.runs}/*/game_{kind}.jsonl")) for l in open(f)]
         per, seen, kept, regated_out = Counter(), set(), [], 0
         random.Random(5).shuffle(rows)
         for r in rows:
             p = r["meta"]["project"]
-            c = ctx[p]
-            ok, _ = gate(r["messages"][-1]["content"], c["dep_files"], units=[u["unit"] for u in c["deps"]])
+            c = ctx.get(p)
+            # rows without a stored context (River out/c, Haiku game rows) were already gated when written; the playtest filter ran on the games
+            ok = True if c is None else gate(r["messages"][-1]["content"], c["dep_files"], units=[u["unit"] for u in c["deps"]])[0]
             if not ok:
                 regated_out += 1
                 continue
