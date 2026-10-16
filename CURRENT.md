@@ -3,6 +3,8 @@
 Running log. After each finished piece of work, add a line here (newest first) and commit it with the work.
 
 ## 2026-10-16
+- CircleCI pipeline #44 finished: Linux, Windows, Mac release builds all passed. Zips downloaded and checksums match (`prosper-0.1.0-{linux-x86_64,win32-amd64,darwin-arm64}-cp312.zip`, 276/118/121 MB). No `.env`, private key or database inside; only the public licence key. Not yet attached to a GitHub release (no release tool here): owner downloads from the CircleCI job Artifacts tab (jobs 10, 11, 12) or uploads.
+- `prosper.qzz.io/buy` returns Cloudflare 522 (origin down). Fix on the VPS: `systemctl status prosper-activation nginx` (script: `deploy/vps/vps_setup.sh`). Not checked: I have no access to the box.
 - Site (`Celaris-dev1.github.io`, branch `claude/prosper-repo-review-hpn2d2`, not live until merged to main): download-first. Nav, hero, pricing and final CTA now say Download Prosper; Buy a license is secondary; new Prosper card on `/download/`. Its links point at the GitHub release page `v0.1.0` until the build files are attached.
 - Started CircleCI pipeline #44 (branch `claude/prosper-repo-review-hpn2d2`, version 0.1.0): Linux, Windows and Mac release builds running. Template key env var is set. Next: download the 3 artifacts, attach them to a GitHub release. (CircleCI token: owner holds it, it is not stored in the repo.)
 - Rebuilt the v2 training set: 3,885 train / 172 val rows, 1,331 integration rows, 11 held-out games kept out of train.
