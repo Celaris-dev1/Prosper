@@ -17,7 +17,7 @@ export class Ledger extends DurableObject {
   }
 
   async handle(req) {
-    const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '') || '/', m = req.method, c = this.core, origin = url.origin;
+    const url = new URL(req.url), path = url.pathname.replace(/\/+$/, '') || '/', m = req.method, c = this.core, origin = this.env.PUBLIC_ORIGIN || url.origin;
     const body = async () => { try { return await req.json(); } catch { return {}; } };
     try {
       if (m === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' } });
