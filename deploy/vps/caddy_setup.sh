@@ -37,8 +37,9 @@ command -v caddy >/dev/null || die "caddy is not installed on this box. This scr
 
 say "packages"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -y
-apt-get install -y git curl python3 python3-venv python3-pip build-essential cron
+need=""
+for pkg in git curl python3 python3-venv python3-pip build-essential cron; do dpkg -s "$pkg" >/dev/null 2>&1 || need="$need $pkg"; done
+if [ -n "$need" ]; then apt-get update -y; apt-get install -y $need; else echo "already installed"; fi
 
 id prosper >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sbin/nologin prosper
 mkdir -p "$DATA" /etc/prosper "$KEYDIR" /var/backups/prosper
@@ -58,8 +59,12 @@ git -C "$SRC" remote set-url origin "$REPO"      # do not keep the token in .git
 
 say "python packages (a few minutes the first time)"
 [ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
-"$VENV/bin/pip" install --quiet --upgrade pip
-"$VENV/bin/pip" install --quiet -r "$BE/requirements.txt"
+REQSUM="$(sha256sum "$BE/requirements.txt" | cut -d' ' -f1)"
+if [ "$(cat "$VENV/.req.sha256" 2>/dev/null)" = "$REQSUM" ]; then
+  echo "already installed (requirements unchanged)"
+else
+  "$VENV/bin/pip" install --quiet -r "$BE/requirements.txt" && echo "$REQSUM" > "$VENV/.req.sha256"
+fi
 
 say "licence signing key"
 PUB_REPO="$BE/core/license_public_key.pem"
