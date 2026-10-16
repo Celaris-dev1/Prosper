@@ -18,7 +18,20 @@ if [ "${1:-}" = "--remove" ]; then
 fi
 
 PY=""
+# A release build ships compiled modules for one Python (BUILD.json: "python"); only that exact version can load them.
+want=""
+if [ -f "$APP/BUILD.json" ]; then want="$(sed -n 's/.*"python": *"\([0-9.]*\)".*/\1/p' "$APP/BUILD.json" | head -1)"; fi
+if [ -n "$want" ]; then
+  if command -v "python$want" >/dev/null 2>&1 && "python$want" -c 'import venv, ensurepip' 2>/dev/null; then PY="$(command -v "python$want")"
+  else
+    echo "This copy of Prosper was built for Python $want, and python$want was not found." >&2
+    echo "  Debian/Ubuntu: sudo apt install python$want python$want-venv (if your release has no such package: uv python install $want)" >&2
+    echo "  Other: install Python $want from python.org, then run this again." >&2
+    exit 1
+  fi
+fi
 for c in python3.13 python3.12 python3.11 python3; do
+  [ -n "$PY" ] && break
   if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(0 if sys.version_info >= (3,11) else 1)' 2>/dev/null; then PY="$(command -v "$c")"; break; fi
 done
 if [ -z "$PY" ]; then
