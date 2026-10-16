@@ -32,6 +32,9 @@ CADDYFILE=/etc/caddy/Caddyfile
 say() { printf '\n== %s\n' "$*"; }
 die() { printf '\nSTOP: %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run as root"
+if [ -n "${GIT_PROXY:-}" ]; then   # e.g. GIT_PROXY=socks5h://127.0.0.1:40000 (Cloudflare WARP proxy mode) for a box that cannot reach github.com directly
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.proxy GIT_CONFIG_VALUE_0="$GIT_PROXY"
+fi
 command -v caddy >/dev/null || die "caddy is not installed on this box. This script is for boxes that already run Caddy (vps_setup.sh is the nginx version)."
 [ -f "$CADDYFILE" ] || die "no $CADDYFILE: tell me where this box keeps its Caddy config"
 
