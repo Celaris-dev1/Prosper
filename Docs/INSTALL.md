@@ -30,4 +30,4 @@ Environment, all optional: `PROSPER_PORT`, `PROSPER_VENV`, `PROSPER_SKIP_DEPS=1`
 
 ## Status
 
-Linux: the command, start, stop, status and a real first run (new environment, packages installed, server up) were tested on Python 3.11. Windows: the installer and the shortcut are written but have not been run on a Windows machine yet.
+Linux: the command, start, stop, status and a real first run (new environment, packages installed, server up) were tested on Python 3.12 (release builds are compiled for 3.12 and need exactly that version). Windows: the installer and the shortcut are written but have not been run on a Windows machine yet.

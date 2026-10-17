@@ -1,5 +1,7 @@
 # Prosper user guide
 
+> **v0.1.0: functional, not polished.** Prosper works, but do not expect highly polished visuals from the games it builds. Updates will come regularly.
+
 Prosper is a self-hosted AI game builder. You describe a game; Prosper plans it, writes it in parts, joins the parts, plays the result in a headless browser, and repairs it until it runs. Everything runs on your own computer with your own AI key.
 
 Contents: 1 Start · 2 Activate · 3 Add an AI key · 4 Build a game · 5 What happens during a build · 6 How long a build takes · 7 How reliable it is · 8 Where your files are · 9 Troubleshooting · 10 Support
@@ -22,7 +24,7 @@ Commands (Linux, or Windows through the shortcut): `prosper` starts and opens th
 
 ## 2. Activate
 
-The browser opens on the setup page. Enter the PIN from your purchase email.
+A freshly installed Prosper does nothing until you activate it. The browser opens on the setup page. Enter the PIN from your purchase email.
 
 - One PIN works on as many machines as its plan includes. To move it, deactivate on the old machine first.
 - A paid term is 30 days (monthly) or 365 days (yearly, ten months' price). After the term ends there is a 3-day grace period, then Prosper stops building until you renew.
@@ -30,7 +32,7 @@ The browser opens on the setup page. Enter the PIN from your purchase email.
 - You get a reminder email 5 days before the end.
 - Command line: `prosper activate --pin XXXX-XXXX-XXXX`.
 
-Lost your PIN? Search your mailbox for "Prosper License PIN", or contact support from the address you bought with.
+Lost your PIN? Search your mailbox for "Prosper License PIN", or email prosper@omucloud.co from the address you bought with.
 
 ## 3. Add an AI key
 
@@ -129,4 +131,4 @@ What this means in practice:
 
 ## 10. Support
 
-Email the address on the Prosper site from the email you bought with. Include `prosper logs` output and your system.
+Email prosper@omucloud.co from the address you bought with. Include `prosper logs` output and your system.

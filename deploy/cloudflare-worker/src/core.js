@@ -184,10 +184,10 @@ export class Core {
   tierPlan(plan) { return String(plan).toLowerCase(); } // the plan name is stored; the licence tier is derived when a token is made
   sendPin(to, pin, tier, seats, days) {
     const text = `Thank you for buying Prosper ${tier}.\n\nYour activation PIN: ${pin}\n\nOpen Prosper, go to Settings > Activate License and enter it. ` +
-      `It works on ${seats} machine(s) and is paid for ${days} days. You will get a reminder before it ends.\n`;
+      `It works on ${seats} machine(s) and is paid for ${days} days. You will get a reminder before it ends.\n\nQuestions? Email prosper@omucloud.co.\n`;
     const html = `<div style="font:15px/1.5 system-ui,sans-serif"><p>Thank you for buying <b>Prosper ${esc(tier)}</b>.</p><p>Your activation PIN:</p>` +
       `<p style="font:600 22px/1 ui-monospace,monospace;letter-spacing:.06em">${esc(pin)}</p><p>Open Prosper, go to <b>Settings &gt; Activate License</b> and enter it. ` +
-      `It works on ${seats} machine(s) and is paid for ${days} days. You will get a reminder before it ends.</p></div>`;
+      `It works on ${seats} machine(s) and is paid for ${days} days. You will get a reminder before it ends.</p><p>Questions? Email <a href="mailto:prosper@omucloud.co">prosper@omucloud.co</a>.</p></div>`;
     this.queueMail(to, `Your Prosper ${tier.charAt(0).toUpperCase() + tier.slice(1)} License PIN`, text, html);
   }
   async ensureJti() { // fills the token id of any PIN that does not have one yet
