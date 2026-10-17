@@ -40,3 +40,10 @@ Running log. After each finished piece of work, add a line here (newest first) a
 ## 2026-10-17 live test
 - Launch claim via prosper.qzz.io worked (test email +test1, so 99 of 100 left). Linux #62 build installed fresh on the box (Python 3.12) and `prosper activate` with the claimed PIN returned "Activated. Plan: pro".
 - Found: box was SUSPENDED (not just paused) and the edge only retried; I had to POST /machines/<id>/start on the instabox API. Edge cron ping did not keep it awake.
+
+## 2026-10-17 licensing moved to Cloudflare Workers
+- Worker `prosper-licensing` (DO `Ledger`, cron every minute) deployed to the user's Cloudflare account; custom domain prosper.qzz.io now points at it (old edge worker `yellow-mountain-aeb7` is detached, can be deleted). State is fresh (the box's old records were test-only).
+- Secrets set via `wrangler secret bulk` from the box's .dev.vars, plus INSTABOX_KEY and var INSTABOX_MACHINE. Vars: FILES_URL (box port 3001, now published), BANK_ALERT_SENDERS=lead.bank,grey.co.
+- `/dl/*` proxies to the box; if the box is down it POSTs instabox /start and retries (tested: suspended box, download started in ~6s).
+- Verified on the live domain: launch claim, bank order, Paystack test checkout URL, real client activation ("Activated. Plan: pro").
+- TODO: owner should revoke the Cloudflare API token and rotate the instabox key afterwards; both were pasted in chat.

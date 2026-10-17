@@ -76,7 +76,15 @@ async function download(req, env) {
   if (!/^[A-Za-z0-9._-]+\.(zip|sha256)$/.test(name) || !['GET', 'HEAD'].includes(req.method)) return json({ detail: 'Not found' }, 404);
   const headers = {};
   for (const h of ['range', 'if-range', 'if-none-match', 'if-modified-since']) if (req.headers.get(h)) headers[h] = req.headers.get(h);
-  const r = await fetch((env.FILES_URL || 'http://127.0.0.1:3001') + '/' + name, { method: req.method, headers });
+  const src = (env.FILES_URL || 'http://127.0.0.1:3001') + '/' + name;
+  const tryFetch = () => fetch(src, { method: req.method, headers, signal: AbortSignal.timeout(15000) }).catch(() => null);
+  let r = await tryFetch();
+  if ((!r || r.status >= 500 || r.status === 404 && !r.headers.get('content-type')) && env.INSTABOX_KEY && env.INSTABOX_MACHINE) { // box suspended: start it, then retry
+    await fetch(`https://api.instabox.sh/v1/machines/${env.INSTABOX_MACHINE}/start`, { method: 'POST',
+      headers: { authorization: `Bearer ${env.INSTABOX_KEY}`, 'idempotency-key': 'dl' + Math.floor(Date.now() / 20000), 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
+    for (let i = 0; i < 5 && (!r || r.status >= 500); i++) { await new Promise((ok) => setTimeout(ok, 5000)); r = await tryFetch(); }
+  }
+  if (!r || r.status >= 500) return json({ detail: 'Download server is starting, try again in a minute.' }, 503);
   const out = new Headers();
   for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified']) if (r.headers.get(h)) out.set(h, r.headers.get(h));
   out.set('content-disposition', `attachment; filename="${name}"`);
