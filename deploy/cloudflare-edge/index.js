@@ -10,7 +10,8 @@ export default {
     for (let i = 0; i < 4; i++) {
       try {
         const r = await fetch(env.BOX_URL + url.pathname + url.search, { method: req.method, headers: req.headers, body, redirect: 'manual' });
-        if (r.status !== 503 && r.status !== 502) return r;
+        // our own 503s (e.g. card unavailable) are JSON and must pass through; a paused box answers 502/503 with something else
+        if (r.status !== 502 && !(r.status === 503 && !(r.headers.get('content-type') || '').includes('application/json'))) return r;
       } catch { /* box asleep or restarting */ }
       await wake(env);
       await new Promise((ok) => setTimeout(ok, 3000));

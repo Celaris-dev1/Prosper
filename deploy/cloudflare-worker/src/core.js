@@ -39,7 +39,8 @@ function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 export class Core {
   constructor(deps) {
     this.db = deps.db; this.env = deps.env || {}; this.now = deps.now || (() => Date.now() / 1000);
-    this.fetch = deps.fetch || globalThis.fetch; this.mailer = deps.mail || null; this.imap = deps.imap || null;
+    // a bare globalThis.fetch called as this.fetch(...) is an illegal invocation in Workers, so wrap it
+    this.fetch = deps.fetch || ((...a) => globalThis.fetch(...a)); this.mailer = deps.mail || null; this.imap = deps.imap || null;
     this.polling = false;
     for (const q of SCHEMA) this.db.run(q);
   }
