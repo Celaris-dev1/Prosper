@@ -36,3 +36,7 @@ Running log. After each finished piece of work, add a line here (newest first) a
 - Buy page shows a "Launch offer" claim form when the code is set.
 - Site: new /legal/ page (terms, privacy, refunds + launch offer); footer Terms/Privacy now point to it. Download buttons point at prosper.qzz.io/dl.
 - Legal drafts in Docs/: support address fixed to omucloud.co; the site /legal/ text is the current version. Refund rule I chose (7 days if not activated) needs owner OK.
+
+## 2026-10-17 live test
+- Launch claim via prosper.qzz.io worked (test email +test1, so 99 of 100 left). Linux #62 build installed fresh on the box (Python 3.12) and `prosper activate` with the claimed PIN returned "Activated. Plan: pro".
+- Found: box was SUSPENDED (not just paused) and the edge only retried; I had to POST /machines/<id>/start on the instabox API. Edge cron ping did not keep it awake.
