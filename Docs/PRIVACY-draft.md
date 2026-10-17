@@ -2,7 +2,7 @@
 
 > Draft for a lawyer to review. Replace [bracketed] items. **[CONFIRM]** marks a fact the owner must verify against the running service before publishing. Written for a small Nigerian business that also sells abroad; check the NDPA 2023 and the law of the countries where customers live. **[CHECK]**
 
-**Who we are:** Prolu, Nigeria, [registered address], prosper@omumail.co. We are the controller of the data below. The main law is the Nigeria Data Protection Act 2023 (regulator: the Nigeria Data Protection Commission); customers elsewhere may have rights under their own law (for example the GDPR). **[CHECK: whether Prolu must register as a data controller of major importance, and appoint a data protection officer]**
+**Who we are:** Prolu, Nigeria, [registered address], prosper@omucloud.co. We are the controller of the data below. The main law is the Nigeria Data Protection Act 2023 (regulator: the Nigeria Data Protection Commission); customers elsewhere may have rights under their own law (for example the GDPR). **[CHECK: whether Prolu must register as a data controller of major importance, and appoint a data protection officer]**
 
 ## The short version
 Prosper runs on your own machine. Your projects, generated games and AI provider keys stay on it. We receive only what is needed to sell, activate and deliver your licence.
@@ -37,7 +37,7 @@ Stripe and Paystack (payments), our hosting provider [name, country], our email 
 Licence and payment records: [for example 7 years, for tax law **CHECK**]. Download logs: [90 days]. Support email: [2 years]. Applicant list: until the offers end plus [12 months].
 
 ## Your rights
-Access, correction, deletion, restriction, portability, objection, and withdrawal of consent, subject to law and to our duty to keep tax records. Email prosper@omumail.co. You can complain to the Nigeria Data Protection Commission or to your own data protection authority. We do not make automated decisions with legal effect, except that a failed licence check stops templates opening (see the licence, section 5).
+Access, correction, deletion, restriction, portability, objection, and withdrawal of consent, subject to law and to our duty to keep tax records. Email prosper@omucloud.co. You can complain to the Nigeria Data Protection Commission or to your own data protection authority. We do not make automated decisions with legal effect, except that a failed licence check stops templates opening (see the licence, section 5).
 
 ## Children
 Prosper is not for children under [16]. **[CHECK]**

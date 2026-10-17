@@ -64,6 +64,13 @@ input::placeholder{color:var(--muted)}input:focus,select:focus{outline:none;bord
 <p class="note">The cents identify your payment, so send the exact amount. Your PIN is emailed to you after the transfer arrives. This page updates by itself.</p>
 <p class="state" id="state">Waiting for your transfer...</p>
 </section>
+<section class="card" id="lf" hidden>
+<div class="sec">Launch offer</div>
+<p class="lead" id="lfn" style="margin:0"></p>
+<div class="row"><label>Launch code<input id="lcode" autocomplete="off"></label><label>Email<input id="lemail" type="email" autocomplete="email" placeholder="you@example.com"></label></div>
+<div class="btns"><button type="button" class="btn btn-blue" id="lgo">Claim free PIN</button></div>
+<p class="err" id="lerr" role="alert"></p><p class="state ok" id="lok"></p>
+</section>
 </main><script>
 const $=(i)=>document.getElementById(i);let info;
 const money=(n)=>'$'+(Number.isInteger(n)?n:n.toFixed(2));
@@ -72,6 +79,9 @@ fetch('/info').then(r=>r.json()).then(d=>{info=d;const s=$('tier');
 for(const k of Object.keys(d.plans)){const o=document.createElement('option');o.value=k;o.textContent=k[0].toUpperCase()+k.slice(1);s.appendChild(o)}
 $('card').hidden=!d.card;if(!d.configured&&!d.card)$('err').textContent='Payments are not set up yet. Please check back soon.';total()});
 $('tier').onchange=$('term').onchange=total;
+fetch('/launch/info').then(r=>r.json()).then(d=>{if(d.cap>0){$('lf').hidden=false;$('lfn').textContent=d.left>0?'First '+d.cap+' people: '+d.days+' days free. '+d.left+' spots left. No payment details needed.':'The launch offer is full.'}});
+$('lgo').onclick=async()=>{$('lerr').textContent='';$('lok').textContent='';const r=await fetch('/launch/claim',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:$('lcode').value,email:$('lemail').value})});const j=await r.json().catch(()=>({}));
+if(r.ok)$('lok').textContent='Your PIN: '+j.pin+' (also emailed). Free for '+j.days+' days from now.';else $('lerr').textContent=j.detail||j.error||'Could not claim.'};
 function body(){return{tier:$('tier').value,term:$('term').value,email:$('email').value.trim(),renew_pin:$('renew').value.trim()}}
 async function post(p){const r=await fetch(p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body())});let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.detail||'Something went wrong. Please try again.');return d}
 function busy(on){$('bank').disabled=$('card').disabled=on}

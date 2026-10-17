@@ -24,7 +24,8 @@ export class Ledger extends DurableObject {
       if (path === '/health') return json({ ok: true });
       if ((path === '/' || path === '/buy') && m === 'GET') return html(buyPage());
       if (path === '/info') return json(c.info());
-      if (path === '/launch/info') return json({ cap: 0, left: 0 }); // the main site asks for this; no promo cap is configured
+      if (path === '/launch/info') return json(c.launchInfo());
+      if (path === '/launch/claim' && m === 'POST') { const r = c.claimLaunch(await body()); await c.flushOutbox(); return json(r); }
       if (path === '/activate' && m === 'POST') return json(await c.activate(await body()));
       if (path === '/verify' && m === 'POST') return json(await c.verify(await body()));
       if (path === '/deactivate' && m === 'POST') return json(c.deactivate(await body()));

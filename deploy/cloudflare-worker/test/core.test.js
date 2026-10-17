@@ -57,3 +57,15 @@ test('renewal extends the same pin; revoke blocks', async () => {
   core.db.run('UPDATE pins SET revoked=1 WHERE pin=?', pin);
   await assert.rejects(core.activate({ pin, machine_id: 'z' }), /revoked/);
 });
+
+test('launch offer: cap, one per email, 60 days, then closed', async () => {
+  const { core } = make({ LAUNCH_CODE: 'LAUNCH', LAUNCH_CAP: '2' });
+  assert.deepEqual([core.launchInfo().cap, core.launchInfo().left], [2, 2]);
+  await assert.rejects(async () => core.claimLaunch({ code: 'nope', email: 'a@b.co' }), (e) => e.status === 400);
+  const r = core.claimLaunch({ code: 'launch', email: 'a@b.co' });
+  assert.equal(core.pinRec(r.pin).paid_until, 1_800_000_000 + 60 * 86400);
+  await assert.rejects(async () => core.claimLaunch({ code: 'LAUNCH', email: 'A@b.co' }), (e) => e.status === 409);
+  core.claimLaunch({ code: 'LAUNCH', email: 'c@d.co' });
+  await assert.rejects(async () => core.claimLaunch({ code: 'LAUNCH', email: 'e@f.co' }), (e) => e.status === 410);
+  assert.equal(core.launchInfo().left, 0);
+});

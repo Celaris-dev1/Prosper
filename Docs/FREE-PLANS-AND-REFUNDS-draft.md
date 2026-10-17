@@ -21,4 +21,4 @@ Cancel any time from [where]. The licence works until the end of the period you 
 We may revoke a free or paid licence for sharing PINs, using more seats than allowed, reselling, or attacking the service. We will tell you why where we can.
 
 ## 7. Contact
-prosper@omumail.co.
+prosper@omucloud.co.

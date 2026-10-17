@@ -366,6 +366,28 @@ export class Core {
     if (o.status === 'paid') return o;
     return this.fulfil(o, 'owner');
   }
+  // ── launch offer: one shared code, first LAUNCH_CAP claims, each PIN runs LAUNCH_DAYS from its own claim ──
+  launchInfo() {
+    const cap = Number(this.prop('LAUNCH_CAP', '100')), on = !!this.prop('LAUNCH_CODE');
+    const used = this.db.all("SELECT COUNT(*) n FROM pins WHERE order_id='launch'")[0].n;
+    return { cap: on ? cap : 0, left: on ? Math.max(0, cap - used) : 0, days: Number(this.prop('LAUNCH_DAYS', '60')) };
+  }
+  claimLaunch(b) {
+    const code = String(b.code || '').trim().toUpperCase(), email = String(b.email || '').trim().toLowerCase();
+    if (!this.prop('LAUNCH_CODE') || code !== this.prop('LAUNCH_CODE').toUpperCase()) throw new HttpError(400, 'That code is not valid.');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Enter a valid email.');
+    const { left, days } = this.launchInfo();
+    if (left <= 0) throw new HttpError(410, 'The launch offer is full. All spots have been claimed.');
+    if (this.db.all("SELECT 1 FROM pins WHERE order_id='launch' AND lower(email)=?", email).length) throw new HttpError(409, 'This email has already claimed the launch offer.');
+    const t = this.now(), pin = this.newPin(), plan = Object.keys(this.plans())[0];
+    this.db.run(`INSERT INTO pins (pin, jti, tier, seats, email, order_id, amount_cents, created_at, paid_until, revoked, machines, reminded_for)
+      VALUES (?,?,?,?,?,'launch',0,?,?,0,'[]',0)`, pin, '', this.tierPlan(plan), this.seatsOf(plan), email, t, t + days * 86400);
+    const text = `Welcome to the Prosper launch offer.\n\nYour activation PIN: ${pin}\n\nOpen Prosper, go to Settings > Activate License and enter it. ` +
+      `It works on 1 machine and is free for ${days} days from today. Nothing is charged automatically.\n\nQuestions? Email prosper@omucloud.co.\n`;
+    this.queueMail(email, 'Your Prosper launch PIN', text);
+    this.notifyOwner('Prosper launch claim', `${email} claimed ${pin}. ${left - 1} spots left.`);
+    return { pin, days, left: left - 1 };
+  }
   info() {
     const acct = this.account(), plans = {};
     for (const [k, p] of Object.entries(this.plans())) plans[k] = { month_usd: p.usd, year_usd: p.usd * TERMS.year[1] };

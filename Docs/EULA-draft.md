@@ -43,4 +43,4 @@ Prosper is provided as is. We do not promise it is free of faults or that its ou
 The law of the Federal Republic of Nigeria applies and the courts of Nigeria decide disputes, except where the consumer law of the country where you live gives you the right to go to your own courts. **[CHECK with a Nigerian lawyer, including the arbitration option]**
 
 ## 12. Contact and changes
-Contact: prosper@omumail.co. We may change this licence for future versions and will show the new text before you install or renew.
+Contact: prosper@omucloud.co. We may change this licence for future versions and will show the new text before you install or renew.

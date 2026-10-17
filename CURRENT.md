@@ -30,3 +30,9 @@ Running log. After each finished piece of work, add a line here (newest first) a
 - TPU training preflight still failing (`kaggle_work/kernel_tpu/train_tpu.py`), so v2 is not trained yet.
 - `packs` GitHub workflow fails on every push. Not investigated.
 - Owner actions: rotate the credentials found in the v5.5 zip `.env`; delete the CircleCI token; reset the Vyce root password.
+
+## 2026-10-17 launch offer + legal
+- Worker: `/launch/info`, `POST /launch/claim` (env LAUNCH_CODE, LAUNCH_CAP=100, LAUNCH_DAYS=60). One claim per email; PIN valid 60 days from claim; closes after 100. Tests: 4 pass. Deployed to the box; values live in the box's .dev.vars (code name: LAUNCH_CODE).
+- Buy page shows a "Launch offer" claim form when the code is set.
+- Site: new /legal/ page (terms, privacy, refunds + launch offer); footer Terms/Privacy now point to it. Download buttons point at prosper.qzz.io/dl.
+- Legal drafts in Docs/: support address fixed to omucloud.co; the site /legal/ text is the current version. Refund rule I chose (7 days if not activated) needs owner OK.
