@@ -69,7 +69,21 @@ export class Ledger extends DurableObject {
   async tick() { return this.core.poll(''); }
 }
 
+// Release downloads: files in /data/home/dl on the same machine, served by a local file server (Range requests work, so phones can resume).
+async function download(req, env) {
+  const name = new URL(req.url).pathname.slice(4);
+  if (!/^[A-Za-z0-9._-]+\.(zip|sha256)$/.test(name) || !['GET', 'HEAD'].includes(req.method)) return json({ detail: 'Not found' }, 404);
+  const headers = {};
+  for (const h of ['range', 'if-range', 'if-none-match', 'if-modified-since']) if (req.headers.get(h)) headers[h] = req.headers.get(h);
+  const r = await fetch((env.FILES_URL || 'http://127.0.0.1:3001') + '/' + name, { method: req.method, headers });
+  const out = new Headers();
+  for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'etag', 'last-modified']) if (r.headers.get(h)) out.set(h, r.headers.get(h));
+  out.set('content-disposition', `attachment; filename="${name}"`);
+  out.set('cache-control', 'public, max-age=300');
+  return new Response(r.body, { status: r.status, headers: out });
+}
+
 export default {
-  fetch: (req, env) => env.LEDGER.get(env.LEDGER.idFromName('main')).handle(req),
+  fetch: (req, env) => (new URL(req.url).pathname.startsWith('/dl/') ? download(req, env) : env.LEDGER.get(env.LEDGER.idFromName('main')).handle(req)),
   scheduled: (_e, env, ctx) => { ctx.waitUntil(env.LEDGER.get(env.LEDGER.idFromName('main')).tick()); },
 };
