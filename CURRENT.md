@@ -71,3 +71,7 @@ Running log. After each finished piece of work, add a line here (newest first) a
 - Attempt 1 (two T4, DDP): trained to ~step 330/798, then a hang; torch killed it after the 2h ddp timeout (rank 0 exit -9). Single-GPU fallback restarted from 0 and ran out of GPU memory. Checkpoint-300 saved locally (no eval).
 - train_on_kaggle.py launcher now: ddp_timeout 900s, two DDP attempts that resume from the last checkpoint, then one-GPU runs with window 4096/2048/1536, resuming. Could not smoke-test locally (no torch here); syntax checked only.
 - Attempt 2 pushed as kernel version 2 (status QUEUED at push). Check: train_on_kaggle.py status --target 2b; when COMPLETE fetch and read report.json "gpus" and eval loss vs 0.435.
+
+## 2026-10-18 phase 2 (3D look) first cut
+- runtime/Look.js (pack + 24 seed copies): 2048 shadow map on desktop (1024 on mobile), normalBias/radius against acne, plus a dim shadowless fill light tinted with the look's sky colour.
+- 4 small 3D seeds, before vs after: richness 80.6-81.0 vs 80.6 (no real change in pixel stats; side-by-side shows only a slight difference). No blank frames, no new errors. test_look3d passes. Full test suite not run (23 collection errors from missing deps in this container).

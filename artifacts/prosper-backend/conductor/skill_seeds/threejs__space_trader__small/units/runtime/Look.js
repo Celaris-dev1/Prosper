@@ -120,10 +120,14 @@ export function applyLook(game, name = 'day', over = {}) {
   const [color, intensity, dir] = L.sun;
   const sun = game.sun = new THREE.DirectionalLight(color, intensity);
   sun.position.set(...dir).multiplyScalar(size); sun.castShadow = true; sun.userData.look = true;
-  sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005;
+  const hi = !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '');
+  sun.shadow.mapSize.set(hi ? 2048 : 1024, hi ? 2048 : 1024); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2.5;   // sharper, no acne on slopes
   const s = sun.shadow.camera; s.left = -size; s.right = size; s.top = size; s.bottom = -size; s.near = 1; s.far = size * 4;
   const hemi = new THREE.HemisphereLight(L.sky, L.ground, L.hemi); hemi.userData.look = true;
-  scene.add(sun, hemi);
+  // a dim shadowless fill from the opposite side, tinted with the sky colour: shaded faces keep their form instead of going flat
+  const fill = new THREE.DirectionalLight(L.sky, Math.max(0.15, intensity * 0.18)); fill.userData.look = true; fill.userData.shadow = false;
+  fill.position.set(-dir[0], Math.max(0.3, dir[1] * 0.5), -dir[2]).multiplyScalar(size);
+  scene.add(sun, hemi, fill);
   game.renderer.toneMappingExposure = L.exposure;
   game._bloomStrength = L.bloom; if (game.bloom) game.bloom.strength = L.bloom;
   game.look = name;
