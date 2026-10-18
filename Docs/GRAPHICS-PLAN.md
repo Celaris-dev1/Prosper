@@ -101,3 +101,12 @@ Rule: all work happens on the graphics branch. Nothing merges to the release bra
 - GameUIAgent (VLM judge agreement): https://arxiv.org/pdf/2603.14724
 - VideoGameQA-Bench: https://proceedings.nips.cc/paper_files/paper/2025/hash/db2cf8f479a96cb83329f5e193318a29-Abstract-Datasets_and_Benchmarks_Track.html
 - Asset model licences (secondary, verify at source): https://www.3daistudio.com/blog/is-trellis-2-free-pricing-how-to-get-started, https://www.3daistudio.com/blog/trellis-2-vs-hunyuan-3d-differences-explained
+
+## 8. Status 2026-10-18 (what landed)
+
+- Phase 1 (2D juice): glow, shadow, collect burst, hit shake in prosper-look2d.js (PROSPER_FX=false or ?fx=0 turns off).
+- Phase 2 (3D look): sharper shadows and a tinted fill light in Look.js. Pixel score unchanged; small visual change.
+- Phase 3 (presets): two new whole-game looks, `noir` (grayscale) and `pastel`, in 2D, 3D, the brief-to-theme picker and look-boost. Total 10 looks. Palette enforcement beyond the existing colour remap is not built.
+- Phase 4 (scorecard): scripts/visual_stage.py, visual_capture.cjs, visual_score.py. Full 2D baseline run in progress; not frozen.
+- Phase 5 (asset generation): not built. Needs a GPU and licence checks; left off by design.
+- Phase 6 (WebGPU): not evaluated. Bundled three.js is r160 and headless Chromium here has no WebGPU, so it cannot be tested in this container. Stay on WebGL.

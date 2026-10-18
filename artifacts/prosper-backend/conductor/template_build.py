@@ -169,10 +169,10 @@ _SYSTEM = ("You configure a game template from a player's brief. Answer with one
 
 
 # The world theme: a "theme" key in config.json, read by the 3D runtime (runtime/Look.js) and the 2D look layer (prosper-look2d.js)
-THEMES = ["day", "dusk", "night", "neon", "overcast", "desert", "snow", "space"]
+THEMES = ["day", "dusk", "night", "neon", "overcast", "desert", "snow", "space", "noir", "pastel"]
 THEME_KNOB = {"name": "theme", "key": "theme", "type": "choice", "choices": THEMES, "default": "day",
               "doc": "World look: sky, light, fog. Pick what the brief's setting implies (snow for ice/winter, desert for "
-                     "canyon/sand, night for haunted/horror, neon for cyber/synthwave, space for orbit/asteroids)"}
+                     "canyon/sand, night for haunted/horror, neon for cyber/synthwave, space for orbit/asteroids, noir for black-and-white/detective/film noir, pastel for cute/soft/cosy)"}
 
 
 def _is_3d(seed: Path) -> bool:

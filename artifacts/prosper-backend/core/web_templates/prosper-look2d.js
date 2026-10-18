@@ -21,6 +21,8 @@
     desert:   { sky: [0x4f9be0, 0xf6d9a0], grade: [1.10, 1.00, 0.82, 0.04, 0.02, 0.00] },
     snow:     { sky: [0x9cc4ee, 0xf2f7ff], grade: [0.95, 1.00, 1.08, 0.10, 0.11, 0.13] },
     space:    { sky: [0x000104, 0x0e1638], grade: [0.85, 0.88, 1.05, 0.00, 0.00, 0.03] },
+    noir:     { sat: -1, sky: [0x08080a, 0x4a4a52], grade: [1.10, 1.10, 1.10, -0.02, -0.02, -0.02] },
+    pastel:   { sat: -0.3, sky: [0xffd6e8, 0xd6f0ff], grade: [1.02, 1.02, 1.04, 0.04, 0.04, 0.05] },
   };
   let themeName;
   function theme() {
@@ -62,6 +64,8 @@
     neon:   (h, s, l, k) => k === 'e' ? null : k === 'g' ? [300, 0.75, clamp(l, 0.35, 0.6)] : k === 'b' ? [272, 0.7, l * 0.7] : null,
     space:  (h, s, l, k) => k === 'e' ? [250, 0.15, l * 0.8] : k === 'g' ? [255, 0.22, clamp(l * 0.7, 0.2, 0.45)] : k === 'b' ? [262, 0.55, l * 0.55] : null,
     overcast: (h, s, l, k) => k === 'e' ? null : k ? [h, s * 0.6, l] : null,
+    noir:   (h, s, l) => [h, s * 0.06, clamp((l - 0.5) * 1.15 + 0.5, 0, 1)],                                  // every colour to near-grey, contrast up
+    pastel: (h, s, l) => s < 0.12 || l < 0.15 ? null : [h, s * 0.55, clamp(0.52 + l * 0.42, 0.6, 0.9)],        // soft, light, flat; near-black outlines stay
   };
   const _remapCache = new Map();
   function remap(c) {
@@ -223,8 +227,8 @@
     } catch (e) { warn('gradient', e); }
     if (webgl && cam.postFX) {
       try {
-        const cm = cam.postFX.addColorMatrix(); cm.saturate(0.12); cm.contrast(0.06, true);
         const th = theme();
+        const cm = cam.postFX.addColorMatrix(); cm.saturate(th && th.sat !== undefined ? th.sat : 0.12); cm.contrast(0.06, true);   // noir = grayscale
         if (th) {
           const g = th.grade;   // per-channel gain + offset, multiplied onto the lift above
           cm.multiply([g[0], 0, 0, 0, g[3] * 255, 0, g[1], 0, 0, g[4] * 255, 0, 0, g[2], 0, g[5] * 255, 0, 0, 0, 1, 0], true);

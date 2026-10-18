@@ -15,6 +15,8 @@ export const LOOKS = {
   overcast: { top: 0x8a95a3, horizon: 0xcfd6dd, fog: [0xaeb7c0, 0.01],  sun: [0xe8edf2, 1.5, [-0.3, 1, 0.5]], sky: 0xc6ced6, ground: 0x4d5560, hemi: 1.1,  exposure: 1.0,  bloom: 0.15 },
   desert:   { top: 0x3f86d6, horizon: 0xf6d9a0, fog: [0xe9cf9c, 0.008], sun: [0xfff0c8, 3.0, [-0.6, 0.9, 0.3]], sky: 0xf0dcae, ground: 0x9a7a4a, hemi: 0.8,  exposure: 1.0,  bloom: 0.2 },
   snow:     { top: 0x6fa0d8, horizon: 0xf2f7ff, fog: [0xe6eef8, 0.012], sun: [0xffffff, 2.2, [-0.4, 1, 0.5]],  sky: 0xdce8ff, ground: 0xb8c4d6, hemi: 1.0,  exposure: 1.05, bloom: 0.2 },
+  noir:     { top: 0x08080a, horizon: 0x55555c, fog: [0x2a2a30, 0.02],   sun: [0xffffff, 2.8, [-0.6, 0.8, 0.3]],  sky: 0x888890, ground: 0x18181c, hemi: 0.6,  exposure: 1.1,  bloom: 0.3 },
+  pastel:   { top: 0xf2b6d6, horizon: 0xfff0f6, fog: [0xffe3ef, 0.008],  sun: [0xfff6ee, 2.0, [-0.4, 1, 0.5]],  sky: 0xffe0f0, ground: 0xb8d8c8, hemi: 1.1,  exposure: 1.05, bloom: 0.3 },
   space:    { top: 0x000104, horizon: 0x0a1030, fog: null,               sun: [0xffffff, 2.4, [0.7, 0.5, 0.4]],  sky: 0x2a3a7a, ground: 0x05070f, hemi: 0.5,  exposure: 1.1,  bloom: 0.6 },
 };
 export const LOOK_NAMES = Object.keys(LOOKS);
@@ -34,7 +36,7 @@ function skyDome(top, horizon) {
 // A themed world also needs themed ground: grass-green surfaces (the templates' default terrain and foliage) move to the
 // theme's ground colour, big surfaces fully, small ones (leaves, bushes) part way so they read as dusted. Covers plain
 // material colours and vertex-coloured terrain. window.__prosperTheme reports what was changed.
-const THEME_GROUND = { snow: 0xeef3fa, desert: 0xd8b77a, night: 0x2a3348, space: 0x3a3f52, neon: 0x1b1238 };
+const THEME_GROUND = { snow: 0xeef3fa, desert: 0xd8b77a, night: 0x2a3348, space: 0x3a3f52, neon: 0x1b1238, noir: 0x2a2a2e, pastel: 0xbfe3c9 };
 const isGreen = (r, g, b) => g > r * 1.15 && g > b * 1.15;
 const _texGreen = new WeakMap();
 function greenTexture(tex) {

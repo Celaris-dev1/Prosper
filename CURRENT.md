@@ -75,3 +75,8 @@ Running log. After each finished piece of work, add a line here (newest first) a
 ## 2026-10-18 phase 2 (3D look) first cut
 - runtime/Look.js (pack + 24 seed copies): 2048 shadow map on desktop (1024 on mobile), normalBias/radius against acne, plus a dim shadowless fill light tinted with the look's sky colour.
 - 4 small 3D seeds, before vs after: richness 80.6-81.0 vs 80.6 (no real change in pixel stats; side-by-side shows only a slight difference). No blank frames, no new errors. test_look3d passes. Full test suite not run (23 collection errors from missing deps in this container).
+
+## 2026-10-18 presets + status
+- Added `noir` and `pastel` looks (2D look layer incl. per-theme saturation, 3D Look.js + look-boost, template_build THEMES, brief words in look3d). Rendered on the platformer seed: noir grayscale, pastel soft; 11 tests pass.
+- GRAPHICS-PLAN.md section 8 lists what landed and what did not (phase 5 and 6 not done).
+- Full 2D baseline capture still running (/home/user/gfx/runall); score it with visual_score.py when done.

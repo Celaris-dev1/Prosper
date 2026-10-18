@@ -2854,7 +2854,7 @@ class ConductorService:
             # the game plays but looks bad (black, flat, empty): hand the repair pass concrete notes about the picture
             v = "ugly-look"
             r["detail"] = (f"VISUAL QUALITY {vis.get('score')}/100 (screenshots from the play gate). Fix the look, not the logic: "
-                           + " | ".join(vis.get("notes") or []) + ". Use game.applyLook('<day|dusk|night|neon|overcast|desert|snow|space>') "
+                           + " | ".join(vis.get("notes") or []) + ". Use game.applyLook('<day|dusk|night|neon|overcast|desert|snow|space|noir|pastel>') "
                            "and dress the scene with props (dress(game, ...)) instead of a bare background colour.")
         out = {"project_id": pid, "platform": platform, "verdict": self._WEB3D_VERDICTS.get(v, "error"),
                "gate_verdict": v, "detail": r.get("detail", ""), "console_errors": r.get("console_errors"),

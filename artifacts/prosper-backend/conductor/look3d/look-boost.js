@@ -18,6 +18,8 @@ const LOOKS = {
   overcast: { top: 0x8a95a3, horizon: 0xcfd6dd, fog: 0xaeb7c0, sun: [0xe8edf2, 1.5, [-0.3, 1, 0.5]], sky: 0xc6ced6, ground: 0x4d5560, hemi: 1.1,  exposure: 1.0 },
   desert:   { top: 0x3f86d6, horizon: 0xf6d9a0, fog: 0xe9cf9c, sun: [0xfff0c8, 3.0, [-0.6, 0.9, 0.3]], sky: 0xf0dcae, ground: 0x9a7a4a, hemi: 0.8,  exposure: 1.0 },
   snow:     { top: 0x6fa0d8, horizon: 0xf2f7ff, fog: 0xe6eef8, sun: [0xffffff, 2.2, [-0.4, 1, 0.5]],  sky: 0xdce8ff, ground: 0xb8c4d6, hemi: 1.0,  exposure: 1.05 },
+  noir:     { top: 0x08080a, horizon: 0x55555c, fog: 0x2a2a30, sun: [0xffffff, 2.8, [-0.6, 0.8, 0.3]],  sky: 0x888890, ground: 0x18181c, hemi: 0.6,  exposure: 1.1 },
+  pastel:   { top: 0xf2b6d6, horizon: 0xfff0f6, fog: 0xffe3ef, sun: [0xfff6ee, 2.0, [-0.4, 1, 0.5]],  sky: 0xffe0f0, ground: 0xb8d8c8, hemi: 1.1,  exposure: 1.05 },
   space:    { top: 0x000104, horizon: 0x0a1030, fog: null,     sun: [0xffffff, 2.4, [0.7, 0.5, 0.4]],  sky: 0x2a3a7a, ground: 0x05070f, hemi: 0.5,  exposure: 1.1 },
 };
 
@@ -87,6 +89,7 @@ const SCENERY = {
   day: ['tree', 0x3f7a3a, 0x6f7f5a], dusk: ['tree', 0x3a4a3a, 0x4a3a50], night: ['tree', 0x1d2a2a, 0x1a2030],
   neon: ['crystal', 0xff2bd6, 0x2a1450], overcast: ['tree', 0x45604a, 0x5a6470], desert: ['rock', 0xb07a48, 0xc89a68],
   snow: ['pine', 0x2f5a4a, 0xdfe8f2], space: ['rock', 0x5a5f70, 0x2a2f40],
+  noir: ['tree', 0x2a2a2e, 0x3a3a40], pastel: ['tree', 0x9fd8b8, 0xf0c8dc],
 };
 function scenery(scene, box, L, name) {
   const [kind, near, far] = SCENERY[name] || SCENERY.day;

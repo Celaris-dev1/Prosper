@@ -23,6 +23,8 @@ _WORDS = [
     ("desert", ("desert", "sand", "dune", "canyon", "mesa", "wasteland", "egypt")),
     ("night", ("night", "midnight", "moon", "haunted", "horror", "zombie", "dungeon", "cave", "crypt")),
     ("dusk", ("dusk", "sunset", "evening", "twilight", "autumn")),
+    ("noir", ("noir", "black and white", "black-and-white", "monochrome", "detective")),
+    ("pastel", ("pastel", "cute", "kawaii", "cosy", "cozy", "candy")),
     ("overcast", ("storm", "rain", "fog", "mist", "industrial", "war")),
 ]
 
