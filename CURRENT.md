@@ -88,3 +88,9 @@ Running log. After each finished piece of work, add a line here (newest first) a
 ## 2026-10-18 benchmark summary + landing v2
 - Docs/benchmark-assets/BENCHMARK-summary.png (and .html source): one-table head-to-head, columns Claude Code / Prosper raw / Prosper with templates / OpenGame / OhMyGame; rows model, games made, playable, time, tokens, visuals, repair rounds. Numbers copied from BENCHMARK-launch.md section 5; "not recorded" where we have no figure. Not a blind or like-for-like comparison.
 - Landing v2 built on site repo branch landing-v2 (not live). It has no "Open source" tag; the live site still has it until landing-v2 (or a small fix) is merged to main.
+
+## 2026-10-18 launch code live and verified end to end
+- The shared launch code from the owner is now the Worker secret LAUNCH_CODE (set with wrangler using the owner's pasted API token; the token is NOT stored anywhere). Before this the Worker had a different code and rejected the owner's.
+- Test through the public site: claim with the code -> PIN issued (98 of 100 left) -> Linux build downloaded from prosper.qzz.io/dl, sha256 matched -> install.sh -> `prosper activate --pin` -> "Activated. Plan: pro".
+- Site: landing v2 merged to main (live at prolu.indevs.in); the code and redeem steps are on /download/ and in the landing pricing card; "Open source" tag removed.
+- Owner TODO still: revoke that Cloudflare API token (used again today) and rotate it, instabox key, Gmail app password, ADMIN_SECRET.
