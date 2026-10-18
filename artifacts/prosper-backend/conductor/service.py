@@ -3077,11 +3077,14 @@ class ConductorService:
             # PROSPER_JUDGE_MODE=gate; a review that could not measure never fails a build.
             try:
                 from conductor.judging import gate as _jg
-                _plan = self.store.get_plan(pid)
+                # scripts/repair_check.py calls this with a stub `self` that has no store
+                _store = getattr(self, "store", None)
+                _plan = _store.get_plan(pid) if _store else None
                 _brief = f"{_plan.spec.title}. {_plan.spec.description}" if _plan else ""
                 _rec = _jg.after_play(verdict, units_dir, _brief, family or "", pid)
                 if _rec:
-                    self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="quality.review", payload=_rec))
+                    if _store:
+                        _store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="quality.review", payload=_rec))
                     print(f"[conductor] quality review for {pid} ({_rec.get('mode')}): "
                           f"works={_rec.get('works')} defects={len(_rec.get('defects') or [])} measured={_rec.get('measured')}")
             except Exception as _jq_e:
