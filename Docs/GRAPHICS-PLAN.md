@@ -6,7 +6,11 @@ Written 2026-10-18. Repo facts come from this repo; market and technique facts c
 
 - **Plays is not looks.** In the launch rerun 8 of 10 briefs passed the play gate but only 5 of 10 looked clean; 3 ran with visible bugs the gate did not catch (`BENCHMARK-launch.md`, section 5). The visible weak spot is look, not whether the game runs.
 - **Template-first already wins on looks.** In the head-to-head, Prosper's template games were the best looking of the five entries, and Claude Code's games passed the gate in about 40 seconds but looked plainer (`BENCHMARK-launch.md`).
-- **The right idea already exists for 3D.** `runtime/Look.js` lets the model pick a *named look* (`day`, `dusk`, `night`, `neon`, `overcast`, `desert`, `snow`, `space`) and the runtime owns sky, fog, sun, hemisphere light, exposure and bloom. Its own comment says most ugly 3D is flat default lighting, not missing models. There is no equivalent for Phaser (2D).
+- **A look layer already exists for both engines (corrected 2026-10-18; the first draft wrongly said Phaser had none).**
+  - 3D: `runtime/Look.js` (named looks `day`, `dusk`, `night`, `neon`, `overcast`, `desert`, `snow`, `space`: sky, fog, sun, exposure, bloom) and the pipeline-owned `core/web_templates/look-kit.js` (EffectComposer, UnrealBloom, RoomEnvironment lighting, generated textures, auto-dress; `window.PROSPER_LOOK = false` turns it off).
+  - 2D: `core/web_templates/prosper-look2d.js`, injected into every Phaser build by `add_rotate_hint` in `core/game_system_merger.py`: eight world themes (sky gradient, scenery backdrop, colour grade), a palette remap of drawn greens and blues to the theme, vignette, light saturation and contrast lift through the camera's colour matrix, fade-in. WebGL only.
+  - What is **missing in 2D**: glow or bloom on the player and pickups, drop shadows, particles and screen shake on hit and collect ("juice"), a themed UI skin, whole-game style presets, and any check that a look made the game better (the layer has never been scored against a baseline).
+  - What is **missing in 3D**: tone-mapping choice per look, shadow tiers, outline or toon options, SSAO, and the same "scored against a baseline" check.
 - **A judging layer exists** (`conductor/judging/`): frame capture, a two-family vision critic, blind A/B comparison in both orders, a calibration script, and lessons fed back into builder prompts. It is advisory by default.
 - **Assets:** Kenney CC0 kits and Poly Haven CC0 models with per-file licence records. Generated props are lumpy and parked.
 
@@ -59,14 +63,14 @@ Each phase has an acceptance test and a rollback. Do not start a phase until the
 | Phase | Work | Acceptance | Rollback |
 |---|---|---|---|
 | 0. Baseline (before any change) | Re-run the 10 launch briefs and the 50-spec set; record gate pass rate, "clean look" rate (currently 5 of 10), pixel statistics per game, A/B judge rows. Freeze it as `BASELINE-graphics.json`. | Numbers recorded and reproducible | n/a |
-| 1. 2D Look (Phaser) | A `Look.js` equivalent for Phaser: named looks setting background, vignette, glow/bloom on the player and pickups, shadows, colour grading, particles on hit and collect, screen shake, UI skin. Models pick a look name and knobs. | Clean-look rate on the 2D briefs rises from the baseline with no drop in gate pass rate; baselines updated deliberately | Flag `PROSPER_LOOK_2D=0` |
-| 2. 3D Look upgrade | Extend `Look.js`: tone mapping choice per look, environment IBL, shadow quality tiers, optional SSAO and outline pass, per-look colour grading, mobile-safe budgets. Keep WebGL path. | Same as phase 1 on the 3D briefs; draw-call and triangle budgets unchanged or better on the phone viewport | Per-look flags |
+| 1. 2D juice and glow (extend `prosper-look2d.js`) | Add what is missing: bloom/glow on player and pickups, drop shadows, hit and collect particles, screen shake, themed UI skin, all through Phaser FX and the existing theme system. No model code changes. | Clean-look rate on the 2D briefs rises from the baseline with no drop in gate pass rate; baselines updated deliberately | `window.PROSPER_LOOK = false` or a per-feature flag |
+| 2. 3D look upgrade (extend `Look.js` and `look-kit.js`) | Tone mapping per look, shadow quality tiers, optional outline/toon pass, optional SSAO, per-look grading, mobile-safe budgets. Keep the WebGL path. | Same as phase 1 on the 3D briefs; draw-call and triangle budgets unchanged or better on the phone viewport | Per-look flags |
 | 3. Style presets and palette | 6 to 8 whole-game presets (pixel arcade, neon, flat pastel, low-poly day, noir, ...) bundling palette, font, UI skin, look, audio mood. Add a palette enforcer for 2D assets. | Mixed-style defects drop in the critic's lists | Preset falls back to default |
 | 4. Visual scorecard | Pixel-statistics checker (entropy, edge density, luminance contrast, blank/overlap), anchored examples, published method, run in CI on templates. | Reproducible and calibrated against anchors; judge calibration still passes | Advisory only |
 | 5. Asset gap-fill | Optional generation of sprites and props using permissive-licence models, behind a setting, each file licence-recorded. Evaluate TRELLIS.2 and FLUX schnell; verify licences at source. | Generated props pass the critic as well as kit props | Off by default |
 | 6. WebGPU / TSL evaluation | Prototype one 3D template on WebGPU with a WebGL fallback; measure. Decide after the data. | Wins on quality or performance without breaking the play gate | Stay on WebGL |
 
-Rule: **phases 1 and 2 are the only ones to start before the baseline is frozen and launch week is over.** Everything else is optional until their numbers justify it.
+Rule: all work happens on the graphics branch. Nothing merges to the release branch until phase 0 is recorded and the change beats it.
 
 ## 6. What not to do
 
@@ -77,8 +81,8 @@ Rule: **phases 1 and 2 are the only ones to start before the baseline is frozen 
 
 ## 7. Open decisions for the owner
 
-1. Freeze the baseline now, or after launch (20 October)? Recommended: freeze the baseline before launch, change nothing visual until after.
-2. Start with 2D (Phaser, where there is no Look layer at all) or 3D? Recommended: 2D first, because most builds are 2D and the gap is larger.
+1. Baseline: the launch builds already exist, so work happens on the `graphics/look-v1` branch (own worktree) and is merged only if it beats the frozen baseline. Launch keeps shipping from the current branch.
+2. Start with 2D or 3D? Recommended: 2D first. Most builds are 2D and the gaps listed in section 1 are larger there.
 3. How many style presets at launch of the feature (6 to 8 suggested)?
 4. Is optional asset generation in scope, or kits only for the first release?
 
