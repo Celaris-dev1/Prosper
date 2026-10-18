@@ -1,0 +1,47 @@
+"""The optional local Prosper model: the OpenAI-style server (no GPU needed with an injected generator) and its one-click provider preset."""
+import asyncio
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+def _app():
+    from scripts.prosper_model import serve
+    seen = {}
+
+    def gen(prompt, max_new, temperature):
+        seen.update(prompt=prompt, max_new=max_new, temperature=temperature)
+        return "=== a.ts ===\nexport const a = 1;", 12, 7
+
+    return serve.make_app(gen), seen
+
+
+def test_server_answers_in_the_openai_shape_and_builds_chatml():
+    app, seen = _app()
+    c = TestClient(app)
+    assert c.get("/health").json()["ok"] is True
+    assert c.get("/v1/models").json()["data"][0]["id"] == "prosper-2b"
+    r = c.post("/v1/chat/completions", json={"messages": [{"role": "system", "content": "S"}, {"role": "user", "content": "U"}], "max_tokens": 99999}).json()
+    assert r["choices"][0]["message"]["content"].startswith("=== a.ts ===") and r["usage"]["total_tokens"] == 19
+    assert seen["prompt"] == "<|im_start|>system\nS<|im_end|>\n<|im_start|>user\nU<|im_end|>\n<|im_start|>assistant\n"
+    assert seen["max_new"] == 8192 and seen["temperature"] == 0.0
+
+
+def test_preset_registers_prosper_local_without_a_real_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROSPER_CUSTOM_PROVIDERS_FILE", str(tmp_path / "providers.json"))
+    monkeypatch.delenv("PROSPER_CUSTOM_PROVIDERS", raising=False)
+    from core import custom_providers as cp
+    from routes import custom_providers_api as api
+    out = asyncio.run(api.register_prosper_local(api.LocalModel(skip_test=True)))
+    assert out["saved"] and out["name"] == "prosper-local"
+    assert cp.attempts() == [("prosper-local", "http://127.0.0.1:8081/v1", "prosper-2b", ["local"])]
+
+
+def test_preset_reports_a_server_that_is_not_running(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROSPER_CUSTOM_PROVIDERS_FILE", str(tmp_path / "providers.json"))
+    monkeypatch.delenv("PROSPER_CUSTOM_PROVIDERS", raising=False)
+    from fastapi import HTTPException
+    from routes import custom_providers_api as api
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(api.register_prosper_local(api.LocalModel(base_url="http://127.0.0.1:9/v1")))
+    assert e.value.status_code == 422 and "serve.py" in e.value.detail

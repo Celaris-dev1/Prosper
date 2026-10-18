@@ -4,6 +4,7 @@
     POST   /api/providers/custom                 -> add one; a real test call runs first and the provider is saved only when it answers
     POST   /api/providers/custom/{name}/test     -> test an existing one
     DELETE /api/providers/custom/{name}          -> remove one
+    POST   /api/providers/prosper-local          -> register the optional local Prosper model (scripts/prosper_model/serve.py) as `prosper-local`
 """
 import time
 from typing import Optional
@@ -80,3 +81,26 @@ async def delete_custom(name: str):
     if not custom_providers.remove(name):
         raise HTTPException(status_code=404, detail="no such provider")
     return {"removed": name}
+
+
+PROSPER_LOCAL_URL = "http://127.0.0.1:8081/v1"
+
+
+class LocalModel(BaseModel):
+    base_url: str = PROSPER_LOCAL_URL
+    skip_test: bool = False
+
+
+@router.post("/prosper-local")
+async def register_prosper_local(p: LocalModel = LocalModel()):
+    """One click for the optional local model: a custom provider `prosper-local` that points at the user's own
+    `scripts/prosper_model/serve.py`. The server needs no key, so a placeholder is stored. The real test call runs first, so a
+    server that is not running is reported here instead of failing the first build."""
+    try:
+        return await add_custom(NewProvider(name="prosper-local", base_url=p.base_url, api_key="local", model="prosper-2b",
+                                            slots=1, skip_test=p.skip_test))
+    except HTTPException as e:
+        if e.status_code == 422:
+            raise HTTPException(status_code=422, detail="The local Prosper model is not answering at " + p.base_url
+                                + ". Start it with: python scripts/prosper_model/serve.py --adapter <folder>. " + str(e.detail))
+        raise

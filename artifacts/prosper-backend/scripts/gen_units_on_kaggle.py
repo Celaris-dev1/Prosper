@@ -23,7 +23,7 @@ if CFG["quant"]: kw = dict(quantization_config=BitsAndBytesConfig(load_in_4bit=T
 model = PeftModel.from_pretrained(AutoModelForCausalLM.from_pretrained(base, device_map={"": 0}, **kw), adir).eval()
 val = glob.glob("/kaggle/input/**/" + CFG["val"], recursive=True)[0]
 rows = [json.loads(l) for l in open(val)]
-rows = [r for r in rows if r["meta"].get("project") == CFG["project"]]
+rows = [r for r in rows if r["meta"].get("project") in CFG["project"].split(",")]   # one project or a comma list
 print("rows", len(rows), flush=True)
 out = []
 for r in rows:
