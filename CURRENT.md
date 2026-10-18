@@ -80,3 +80,7 @@ Running log. After each finished piece of work, add a line here (newest first) a
 - Added `noir` and `pastel` looks (2D look layer incl. per-theme saturation, 3D Look.js + look-boost, template_build THEMES, brief words in look3d). Rendered on the platformer seed: noir grayscale, pastel soft; 11 tests pass.
 - GRAPHICS-PLAN.md section 8 lists what landed and what did not (phase 5 and 6 not done).
 - Full 2D baseline capture still running (/home/user/gfx/runall); score it with visual_score.py when done.
+
+## 2026-10-18 2D baseline frozen
+- Docs/BASELINE-graphics-2d.json: 20 Phaser seeds x 3 modes. Richness (play): look + fx 67.5, look only 67.4, no look 64.7. Title screens 56.2 / 56.1 / 53.7. No blank frames, no new console errors.
+- Reading: the existing look layer adds about 2.7 points; my juice effects add about 0.1 (they are small and do not move pixel statistics). Pixel richness is a crude measure; it is not a play-gate or human-looks result.
