@@ -1,7 +1,7 @@
 
 import glob, json, math, os, random, re, subprocess, sys, time
 os.environ["CUDA_VISIBLE_DEVICES"] = "0"; os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"            # one GPU: Trainer would wrap the model in DataParallel across the two T4s, which breaks the LoRA/loss path
-CFG = json.loads(r"""{"models": ["Qwen/Qwen3.5-2B-Base", "Qwen/Qwen3.5-0.8B-Base"], "quant": false, "fp32": false, "epochs": 4.0, "min_epochs": 1.0, "max_len": 4096, "train_file": "prosper-all.clean.train.jsonl", "val_file": "prosper-all.clean.val.jsonl", "lora_r": 64, "lr": 0.0002, "grad_accum": 8, "time_budget_h": 10.5, "drop_types": [], "always_types": ["gate_failure", "git_fix"], "assistant_prefix": "", "eval_rows": 60, "n_samples": 6, "gen_tokens": 1200}""")
+CFG = json.loads(r"""{"models": ["Qwen/Qwen3.5-2B-Base", "Qwen/Qwen3.5-0.8B-Base"], "quant": false, "fp32": false, "epochs": 2.0, "min_epochs": 1.0, "max_len": 4096, "train_file": "prosper-v2.train.jsonl", "val_file": "prosper-v2.val.jsonl", "lora_r": 64, "lr": 0.0002, "grad_accum": 8, "time_budget_h": 10.5, "drop_types": [], "always_types": ["gate_failure", "git_fix"], "assistant_prefix": "", "eval_rows": 60, "n_samples": 6, "gen_tokens": 1200}""")
 T0 = time.time()
 OUT = os.environ.get("PROSPER_OUT", "/kaggle/working")
 DATA = os.environ.get("PROSPER_DATA_DIR", "/kaggle/input")

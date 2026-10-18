@@ -51,3 +51,8 @@ Running log. After each finished piece of work, add a line here (newest first) a
 ## 2026-10-17 2B retrain started
 - Dataset: previous Kaggle set (2406 train / 107 val) + 174 new clean records from a fresh export (restricted-provider outputs already filtered by the exporter). Val set unchanged so the new run compares to the old (eval_loss 0.435).
 - Kaggle kernel prospernwo/prosper-lora-train-2b pushed as version 4 (Qwen3.5-2B-Base, LoRA r64, T4). Last run took ~430 min; budget 10.5 h. Fetch with `train_on_kaggle.py fetch --target 2b --out <dir>`.
+
+## 2026-10-18 2B retrain on the v2 set (3885 train / 172 val)
+- The earlier retrain (kernel v4) used the old 2.5k "all" set. The real latest set is /workspace/training/v2 (build_train_v2.py: old good + swarm worker builds + integration + picks). Added a `v2` dataset to train_on_kaggle.py and pushed kernel version 5 with `--dataset v2 --epochs 2` (Kaggle dataset prospernwo/prosper-train-v2 refreshed).
+- Kernel v4 may still be running in parallel on the old set: stop it in the Kaggle UI to save GPU quota.
+- Fetch: `train_on_kaggle.py fetch --target 2b --dataset v2 --out <dir>`.

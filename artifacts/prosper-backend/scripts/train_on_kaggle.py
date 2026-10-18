@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 DATASETS = {"all": {"slug": "prosper-train-data", "train": "prosper-all.clean.train.jsonl", "val": "prosper-all.clean.val.jsonl", "title": "Prosper train data"},
+            "v2": {"slug": "prosper-train-v2", "train": "prosper-v2.train.jsonl", "val": "prosper-v2.val.jsonl", "title": "Prosper train v2"},
             "integration": {"slug": "prosper-integration-data", "train": "prosper-int.train.jsonl", "val": "prosper-int.val.jsonl", "title": "Prosper integration data"}}
 KERNEL_SLUG = "prosper-lora-train"            # the 2b target adds "-2b"
 # target -> models to try in order, 4-bit or not, LoRA rank, learning rate, epochs, gradient accumulation
