@@ -66,3 +66,8 @@ Running log. After each finished piece of work, add a line here (newest first) a
 - Phase 0/4 tools: scripts/visual_stage.py (stage seeds with pipeline scripts), scripts/visual_capture.cjs (modes: on = new, base = fx off, off = no look), scripts/visual_score.py (pixel stats: entropy, edge, contrast, colourfulness, richness; --compare baseline.json).
 - Phase 1 first cut in core/web_templates/prosper-look2d.js: glow on pickups, drop shadow on hero/enemies, spark burst on collect, camera shake + flash when a HUD "lives/hp" number drops. Off with window.PROSPER_FX=false or ?fx=0. 3 seeds: richness play 58.2 -> 60.6, no new console errors.
 - Not done yet: phase 2 (3D look-kit), 3 (style presets), 5 (asset gap-fill), 6 (WebGPU). Full 2D seed baseline not yet frozen.
+
+## 2026-10-18 2B retrain attempt 1 failed, attempt 2 launched
+- Attempt 1 (two T4, DDP): trained to ~step 330/798, then a hang; torch killed it after the 2h ddp timeout (rank 0 exit -9). Single-GPU fallback restarted from 0 and ran out of GPU memory. Checkpoint-300 saved locally (no eval).
+- train_on_kaggle.py launcher now: ddp_timeout 900s, two DDP attempts that resume from the last checkpoint, then one-GPU runs with window 4096/2048/1536, resuming. Could not smoke-test locally (no torch here); syntax checked only.
+- Attempt 2 pushed as kernel version 2 (status QUEUED at push). Check: train_on_kaggle.py status --target 2b; when COMPLETE fetch and read report.json "gpus" and eval loss vs 0.435.

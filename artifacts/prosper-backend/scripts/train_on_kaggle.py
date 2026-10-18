@@ -51,6 +51,7 @@ WORLD = int(os.environ.get("WORLD_SIZE", "1")); RANK = int(os.environ.get("RANK"
 if WORLD == 1: os.environ["CUDA_VISIBLE_DEVICES"] = "0"                                             # single process: one GPU. Two T4s run as two DDP processes, one GPU each (the launcher in train.py)
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 CFG = json.loads(r"""__CONFIG__""")
+if os.environ.get("PROSPER_MAXLEN"): CFG["max_len"] = min(CFG["max_len"], int(os.environ["PROSPER_MAXLEN"]))     # the launcher shrinks the window after an out-of-memory crash
 T0 = time.time()
 OUT = os.environ.get("PROSPER_OUT", "/kaggle/working")
 DATA = os.environ.get("PROSPER_DATA_DIR", "/kaggle/input")
@@ -242,12 +243,14 @@ akw = dict(
     gradient_accumulation_steps=GA, learning_rate=CFG["lr"], lr_scheduler_type="cosine", warmup_steps=max(1, int(0.03 * steps_total)),
     weight_decay=0.0, logging_steps=5, save_steps=100, save_total_limit=2, fp16=not SMOKE, bf16=False, gradient_checkpointing=not SMOKE,
     report_to="none", remove_unused_columns=False, max_steps=steps_cap or -1, optim="adamw_torch", dataloader_num_workers=0,
-    eval_strategy="no", use_cpu=SMOKE, ddp_find_unused_parameters=False, ddp_timeout=7200, gradient_checkpointing_kwargs={"use_reentrant": False})
+    eval_strategy="no", use_cpu=SMOKE, ddp_find_unused_parameters=False, ddp_timeout=900, gradient_checkpointing_kwargs={"use_reentrant": False})
 ok = inspect.signature(TrainingArguments.__init__).parameters
 args = TrainingArguments(**{k: v for k, v in akw.items() if k in ok})                # transformers renames arguments between releases
 trainer = LMTrainer(model=model, args=args, train_dataset=DS(tr), eval_dataset=DS(va[:CFG["eval_rows"]]),
                   data_collator=lambda b: collate(b, tok.pad_token_id), callbacks=[Stop()])
-res = trainer.train()
+_ck = sorted(glob.glob(f"{OUT}/ckpt/checkpoint-*"), key=lambda d: int(d.rsplit("-", 1)[1])) if os.environ.get("PROSPER_RESUME") else []
+if _ck: log("resuming from", _ck[-1])
+res = trainer.train(resume_from_checkpoint=_ck[-1] if _ck else None)
 if WORLD > 1:
     dist.barrier(); model.forward = _ORIG["fwd"]
     if RANK != 0: dist.destroy_process_group(); sys.exit(0)
@@ -357,14 +360,20 @@ open(f"{OUT}/prosper_train.py", "w").write(TRAIN)
 env = dict(os.environ, PROSPER_PIPPED="1")
 n = len([l for l in subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True).stdout.splitlines() if l.startswith("GPU")])
 print(f"launcher: {n} GPU(s) visible", flush=True)
-ok = False
+def run(cmd, **extra):
+    resume = {"PROSPER_RESUME": "1"} if os.path.isdir(f"{OUT}/ckpt") and os.listdir(f"{OUT}/ckpt") else {}
+    return subprocess.run(cmd, env=dict(env, **resume, **extra))
+def done(): return os.path.exists(f"{OUT}/report.json")
 if n >= 2:
-    r = subprocess.run([sys.executable, "-m", "torch.distributed.run", "--nproc_per_node=2", f"{OUT}/prosper_train.py"], env=env)
-    ok = r.returncode == 0 and os.path.exists(f"{OUT}/report.json")
-    print("two-GPU run", "finished" if ok else f"FAILED (exit {r.returncode}); falling back to one GPU", flush=True)
-if not ok:
-    r = subprocess.run([sys.executable, f"{OUT}/prosper_train.py"], env=env)
-    sys.exit(r.returncode)
+    for attempt in range(2):                                          # a hang or crash resumes from the last saved checkpoint
+        r = run([sys.executable, "-m", "torch.distributed.run", "--nproc_per_node=2", f"{OUT}/prosper_train.py"])
+        print(f"two-GPU run {attempt + 1}:", "finished" if r.returncode == 0 and done() else f"FAILED (exit {r.returncode})", flush=True)
+        if r.returncode == 0 and done(): sys.exit(0)
+for ml in ("4096", "2048", "1536"):                                   # one GPU, resuming, with a smaller window after each memory crash
+    r = run([sys.executable, f"{OUT}/prosper_train.py"], PROSPER_MAXLEN=ml)
+    print("one-GPU run, window", ml, "exit", r.returncode, flush=True)
+    if r.returncode == 0 and done(): sys.exit(0)
+sys.exit(1)
 '''
 
 
