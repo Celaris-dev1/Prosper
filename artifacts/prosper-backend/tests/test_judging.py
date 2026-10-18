@@ -276,3 +276,16 @@ def test_critic_is_shown_the_family_template_as_the_last_image(monkeypatch, tmp_
     seen.clear()
     gate.judge_build(tmp_path, "a rally", out_dir=tmp_path / "g", family="no_such_family")
     assert "LAST image" not in seen[0][0]
+
+
+def test_judges_fall_back_to_configured_providers(tmp_path, monkeypatch):
+    import json
+    from conductor.judging import vision
+    f = tmp_path / "providers.json"
+    f.write_text(json.dumps({"river-01": {"base_url": "https://x.example/v1/", "api_key": "k", "model": "m"}}))
+    monkeypatch.setattr(vision, "PROVIDERS_FILE", f)
+    monkeypatch.delenv("PROSPER_JUDGE_PROVIDERS", raising=False)
+    got = vision._providers()
+    assert [p["name"] for p in got] == ["river-01"] and got[0]["base_url"] == "https://x.example/v1"
+    monkeypatch.setenv("PROSPER_JUDGE_PROVIDERS", "river-01")
+    assert [p["name"] for p in vision._providers()] == ["river-01"]

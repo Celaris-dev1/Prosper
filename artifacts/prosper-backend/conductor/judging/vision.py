@@ -29,6 +29,10 @@ def _providers(names: Optional[Sequence[str]] = None) -> list:
         return []
     names = list(names) if names else [
         n.strip() for n in os.environ.get("PROSPER_JUDGE_PROVIDERS", ",".join(DEFAULT_PROVIDERS)).split(",") if n.strip()]
+    if not any(isinstance(cfg.get(n), dict) for n in names):
+        # None of the preferred judges is configured here: every provider the user set up is a Prosper model and
+        # can look at a screenshot, so judge with those (a provider that rejects images answers None, never a verdict).
+        names = [n for n, v in cfg.items() if isinstance(v, dict)]
     out = []
     for n in names:
         p = cfg.get(n)
