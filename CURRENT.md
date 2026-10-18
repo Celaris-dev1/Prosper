@@ -56,3 +56,4 @@ Running log. After each finished piece of work, add a line here (newest first) a
 - The earlier retrain (kernel v4) used the old 2.5k "all" set. The real latest set is /workspace/training/v2 (build_train_v2.py: old good + swarm worker builds + integration + picks). Added a `v2` dataset to train_on_kaggle.py and pushed kernel version 5 with `--dataset v2 --epochs 2` (Kaggle dataset prospernwo/prosper-train-v2 refreshed).
 - Kernel v4 may still be running in parallel on the old set: stop it in the Kaggle UI to save GPU quota.
 - Fetch: `train_on_kaggle.py fetch --target 2b --dataset v2 --out <dir>`.
+- 2026-10-18: killed v4 by deleting kernel prosper-lora-train-2b (Kaggle CLI has no cancel); re-pushed as version 1 on the v2 set (2 epochs). Kaggle API quota readout: GPU used 31202 s vs "totalTimeAllowed" 21600 s, refresh 2026-10-24: watch whether the run is cut off.
