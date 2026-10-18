@@ -13,6 +13,9 @@ export function LicensePage() {
   const [status, setStatus] = useState<any>(null);
   const [licenseKey, setLicenseKey] = useState("");
   const [activating, setActivating] = useState(false);
+  const [launchCode, setLaunchCode] = useState("");
+  const [launchEmail, setLaunchEmail] = useState("");
+  const [claiming, setClaiming] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
 
   const loadStatus = async () => {
@@ -30,6 +33,18 @@ export function LicensePage() {
       loadStatus();
     } catch {}
     setActivating(false);
+  };
+
+  const claimLaunch = async () => {
+    if (!launchCode.trim() || !launchEmail.trim()) { toast.error("Enter the launch code and your email"); return; }
+    setClaiming(true);
+    try {
+      const r = await prosperFetch("/activation/claim-launch", { method: "POST", body: JSON.stringify({ code: launchCode.trim(), email: launchEmail.trim() }) });
+      toast.success(`Activated. Your PIN ${r?.pin ?? ""} was also emailed to you.`);
+      setLaunchCode(""); setLaunchEmail("");
+      loadStatus();
+    } catch {}
+    setClaiming(false);
   };
 
   const deactivate = async () => {
@@ -94,6 +109,26 @@ export function LicensePage() {
             </div>
             <Button onClick={activate} disabled={activating} className="gap-2">
               <Key className="h-4 w-4" />{activating ? "Activating…" : "Activate"}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {!isActive && (
+        <Card>
+          <CardContent className="p-6 flex flex-col gap-4">
+            <div className="font-medium">Launch offer: 2 months free</div>
+            <p className="text-sm text-muted-foreground">The first 100 people get a free PIN. Enter the launch code from the Prosper website and your email. The PIN is emailed to you and used to activate this computer.</p>
+            <div className="space-y-2">
+              <Label>Launch code</Label>
+              <Input value={launchCode} onChange={e => setLaunchCode(e.target.value.toUpperCase())} placeholder="XXXX-XXXX-XXXX" className="font-mono" />
+            </div>
+            <div className="space-y-2">
+              <Label>Email</Label>
+              <Input type="email" value={launchEmail} onChange={e => setLaunchEmail(e.target.value)} placeholder="you@example.com" />
+            </div>
+            <Button onClick={claimLaunch} disabled={claiming} className="gap-2">
+              <Key className="h-4 w-4" />{claiming ? "Claiming…" : "Claim and activate"}
             </Button>
           </CardContent>
         </Card>

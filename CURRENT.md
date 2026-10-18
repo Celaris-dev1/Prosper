@@ -94,3 +94,8 @@ Running log. After each finished piece of work, add a line here (newest first) a
 - Test through the public site: claim with the code -> PIN issued (98 of 100 left) -> Linux build downloaded from prosper.qzz.io/dl, sha256 matched -> install.sh -> `prosper activate --pin` -> "Activated. Plan: pro".
 - Site: landing v2 merged to main (live at prolu.indevs.in); the code and redeem steps are on /download/ and in the landing pricing card; "Open source" tag removed.
 - Owner TODO still: revoke that Cloudflare API token (used again today) and rotate it, instabox key, Gmail app password, ADMIN_SECRET.
+
+## 2026-10-18 launch offer inside the app
+- New POST /activation/claim-launch (routes/activation.py): code + email -> Worker /launch/claim -> PIN -> same activate path. Setup wizard (routes/setup_page.html, step 2) and the UI License page (LicensePage.tsx) have a "Launch offer: 2 months free" box. Tests: tests/test_claim_launch.py (5 pass, mocked server).
+- NOT in the shipped build (#62). Needs a new release build; the UI source change also needs the UI rebuilt. Lives on graphics/look-v1 (descends from the release branch), merge into the release branch to ship.
+- Activated the owner's second PIN on the instabox test machine from a fresh download of the public Linux zip: "Activated. Plan: pro".

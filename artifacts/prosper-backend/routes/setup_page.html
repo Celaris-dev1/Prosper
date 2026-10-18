@@ -122,6 +122,16 @@ details .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px
           <div class="hint" id="pinHint">Your PIN is tied to this computer when you activate. You need an internet connection for this step.</div>
           <div class="msg" id="pinMsg" role="alert"></div>
           <div class="actions"><button type="button" id="back1">Back</button><button class="primary" id="b1" type="submit">Activate</button></div>
+          <details id="launchBox" style="margin-top:18px">
+            <summary>No PIN? Claim the launch offer: 2 months free</summary>
+            <p class="hint" style="margin-top:10px">The first 100 people get a free PIN. Enter the launch code from the Prosper website and your email; the PIN is created, emailed to you and used to activate this computer.</p>
+            <label for="lcode">Launch code</label>
+            <input id="lcode" class="pin" placeholder="XXXX-XXXX-XXXX" spellcheck="false" autocomplete="off">
+            <label for="lemail" style="margin-top:10px">Email</label>
+            <input id="lemail" type="email" class="pin" style="letter-spacing:normal" placeholder="you@example.com" autocomplete="email">
+            <div class="msg" id="lMsg" role="alert"></div>
+            <div class="actions"><button type="button" class="primary" id="lgo">Claim and activate</button></div>
+          </details>
         </form>
         <div class="actions" id="licNext" style="display:none"><button type="button" id="back1b">Back</button><button class="primary" id="b1n">Continue</button></div>
       </section>
@@ -219,6 +229,18 @@ $('#pinForm').addEventListener('submit',async e=>{
   const why={404:'We could not find that PIN. Check it and try again.',403:r.j.detail||'This PIN cannot be used.',503:'Cannot reach the activation server. Check your internet connection.',504:'The activation server took too long. Try again in a moment.'}[r.status]||r.j.detail||'Activation failed. Try again.';
   msg($('#pinMsg'),'bad',why);
 });
+$('#lcode').addEventListener('input',e=>{let v=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12);e.target.value=v.replace(/(.{4})(?=.)/g,'$1-')});
+async function claimLaunch(){
+  const code=$('#lcode').value.trim(),email=$('#lemail').value.trim();
+  if(!code||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){msg($('#lMsg'),'bad','Enter the launch code and a valid email.');return}
+  const b=$('#lgo');b.disabled=true;b.textContent='Claiming…';msg($('#lMsg'),'info','Contacting the activation server…');
+  const r=await api('/activation/claim-launch',{method:'POST',body:JSON.stringify({code,email})});
+  b.disabled=false;b.textContent='Claim and activate';
+  if(r.ok&&r.j.activated){msg($('#lMsg'),'ok','Activated. Your PIN '+r.j.pin+' was also emailed to you. Free for '+(r.j.days||60)+' days from now.');await refresh();setTimeout(()=>{showLicence();go(2)},1800);return}
+  const why={410:'The launch offer is full. You can buy a licence from the website.',503:'Cannot reach the activation server. Check your internet connection.',504:'The activation server took too long. Try again in a moment.'}[r.status]||r.j.detail||'Could not claim the launch offer. Try again.';
+  msg($('#lMsg'),'bad',why);
+}
+$('#lgo').onclick=claimLaunch;$('#lemail').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();claimLaunch()}});
 $('#back1').onclick=$('#back1b').onclick=()=>go(0);$('#b1n').onclick=()=>go(2);
 
 /* 2 providers */

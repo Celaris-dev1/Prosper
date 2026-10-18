@@ -44,6 +44,12 @@ class ActivateRequest(BaseModel):
     activation_server_url: Optional[str] = None
 
 
+class ClaimLaunchRequest(BaseModel):
+    code: str
+    email: str
+    activation_server_url: Optional[str] = None
+
+
 class LicenseStatusResponse(BaseModel):
     active: bool
     customer: str = ""
@@ -52,6 +58,37 @@ class LicenseStatusResponse(BaseModel):
     expires: str = ""
     machine_id: str = ""
     error: str = ""
+
+
+@router.post("/claim-launch")
+async def claim_launch(body: ClaimLaunchRequest, request: Request):
+    """Launch offer in the app: trade the shared launch code and an email for a free PIN, then activate this copy with it."""
+    code, email = body.code.strip(), body.email.strip()
+    if not code or not email:
+        raise HTTPException(400, "Enter the launch code and your email.")
+    server = (body.activation_server_url or ACTIVATION_SERVER_URL).rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(f"{server}/launch/claim", json={"code": code, "email": email})
+    except httpx.ConnectError:
+        raise HTTPException(503, f"Cannot reach the activation server at {server}.")
+    except httpx.TimeoutException:
+        raise HTTPException(504, "The activation server timed out.")
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"The activation server could not be used: {type(e).__name__}")
+    try:
+        data = resp.json()
+    except ValueError:
+        data = {}
+    if resp.status_code != 200:
+        raise HTTPException(resp.status_code, data.get("detail") or data.get("error") or "The launch offer could not be claimed.")
+    pin = str(data.get("pin") or "")
+    if not pin:
+        raise HTTPException(502, "The activation server returned no PIN.")
+    result = await activate(ActivateRequest(pin=pin, activation_server_url=server), request)   # same checks and storage as a typed PIN
+    result["pin"] = pin
+    result["days"] = data.get("days")
+    return result
 
 
 @router.get("/status")
