@@ -84,3 +84,7 @@ Running log. After each finished piece of work, add a line here (newest first) a
 ## 2026-10-18 2D baseline frozen
 - Docs/BASELINE-graphics-2d.json: 20 Phaser seeds x 3 modes. Richness (play): look + fx 67.5, look only 67.4, no look 64.7. Title screens 56.2 / 56.1 / 53.7. No blank frames, no new console errors.
 - Reading: the existing look layer adds about 2.7 points; my juice effects add about 0.1 (they are small and do not move pixel statistics). Pixel richness is a crude measure; it is not a play-gate or human-looks result.
+
+## 2026-10-18 benchmark summary + landing v2
+- Docs/benchmark-assets/BENCHMARK-summary.png (and .html source): one-table head-to-head, columns Claude Code / Prosper raw / Prosper with templates / OpenGame / OhMyGame; rows model, games made, playable, time, tokens, visuals, repair rounds. Numbers copied from BENCHMARK-launch.md section 5; "not recorded" where we have no figure. Not a blind or like-for-like comparison.
+- Landing v2 built on site repo branch landing-v2 (not live). It has no "Open source" tag; the live site still has it until landing-v2 (or a small fix) is merged to main.
