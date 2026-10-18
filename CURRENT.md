@@ -61,3 +61,8 @@ Running log. After each finished piece of work, add a line here (newest first) a
 ## 2026-10-18 graphics plan
 - Wrote Docs/GRAPHICS-PLAN.md: baseline facts (8/10 pass gate but 5/10 look clean), open-source competitors (OpenGame, game-exa, threejs-game-skills), techniques (three.js Look.js exists; Phaser has no equivalent; Phaser 3.60 FX), asset-model licences (to verify), 7-phase roadmap with acceptance tests and rollbacks, open decisions.
 - Nothing visual was changed. Decisions needed from owner: freeze baseline before launch; 2D first; preset count; asset generation in scope.
+
+## 2026-10-18 graphics branch (graphics/look-v1)
+- Phase 0/4 tools: scripts/visual_stage.py (stage seeds with pipeline scripts), scripts/visual_capture.cjs (modes: on = new, base = fx off, off = no look), scripts/visual_score.py (pixel stats: entropy, edge, contrast, colourfulness, richness; --compare baseline.json).
+- Phase 1 first cut in core/web_templates/prosper-look2d.js: glow on pickups, drop shadow on hero/enemies, spark burst on collect, camera shake + flash when a HUD "lives/hp" number drops. Off with window.PROSPER_FX=false or ?fx=0. 3 seeds: richness play 58.2 -> 60.6, no new console errors.
+- Not done yet: phase 2 (3D look-kit), 3 (style presets), 5 (asset gap-fill), 6 (WebGPU). Full 2D seed baseline not yet frozen.

@@ -234,9 +234,70 @@
     try { if (!sys.__prosperFaded) { sys.__prosperFaded = true; cam.fadeIn(260, 0, 0, 0); } } catch (e) { warn('fade', e); }
   }
 
+  // ---- juice: glow, shadow, collect bursts, hit shake. Off with window.PROSPER_FX = false or ?fx=0 (the look layer above stays). WebGL only. ----
+  const FX_ON = () => window.PROSPER_FX !== false && !/[?&]fx=0\b/.test(location.search || '');
+  const PICK_RE = /coin|gem|crystal|star|pickup|collect|orb|gold|fruit|diamond|treasure|key/i;
+  const HERO_RE = /player|hero|ship|astronaut|character|knight|runner|frog|rocket|plane/i;
+  const FOE_RE = /enemy|monster|slime|bat|ghost|zombie|alien|spike|bomb|boss/i;
+  const FX_CAP = 36;
+  function keyOf(o) { try { return (o.texture && o.texture.key) || o.name || ''; } catch (_) { return ''; } }
+  function isPickup(o) { try { return (o.getData && o.getData('collectible')) || PICK_RE.test(keyOf(o)); } catch (_) { return false; } }
+  function sparkTexture(scene) {
+    if (scene.textures.exists('prosper-spark')) return;
+    const g = scene.make.graphics({ x: 0, y: 0, add: false });
+    g.fillStyle(0xffffff, 1); g.fillCircle(6, 6, 5); g.fillStyle(0xffffff, 0.35); g.fillCircle(6, 6, 6);
+    g.generateTexture('prosper-spark', 12, 12); g.destroy();
+  }
+  let bursts = 0;
+  function burst(o) {
+    try {
+      const sc = o.scene; if (!sc || !sc.sys || !sc.sys.isActive() || bursts >= 8 || !sc.add || !sc.add.particles) return;
+      sparkTexture(sc); bursts++;
+      const tint = [0xffe08a, 0xffffff, 0xffb347];
+      const em = sc.add.particles(o.x, o.y, 'prosper-spark', { speed: { min: 50, max: 170 }, lifespan: { min: 260, max: 460 }, scale: { start: 0.7, end: 0 }, alpha: { start: 1, end: 0 }, tint, blendMode: 'ADD', emitting: false });
+      em.setDepth(1e6); em.explode(9);
+      sc.time.delayedCall(600, () => { bursts = Math.max(0, bursts - 1); try { em.destroy(); } catch (_) { /* gone */ } });
+    } catch (e) { warn('burst', e); }
+  }
+  function fx(scene) {
+    const sys = scene.sys, cam = sys.cameras && sys.cameras.main;
+    if (!cam || !sys.game.renderer || sys.game.renderer.type !== 2) return;
+    sys.__fxCount = sys.__fxCount || 0;
+    const list = scene.children.list || [];
+    for (let i = 0; i < list.length && sys.__fxCount < FX_CAP; i++) {
+      const o = list[i];
+      if (!o || o.__pfx || !o.visible || !o.preFX || (o.type !== 'Sprite' && o.type !== 'Image')) continue;
+      const w = o.displayWidth || o.width || 0;
+      if (w < 6 || w > cam.width * 0.35 || !o.texture || o.texture.key === 'prosper-look-bg' || /^prosper-/.test(keyOf(o))) continue;
+      const k = keyOf(o);
+      try {
+        if (isPickup(o)) { o.__pfx = 1; o.__pfxPick = true; o.preFX.addGlow(0xffe08a, 2.2, 0, false, 0.12, 10); sys.__fxCount++; }
+        else if (HERO_RE.test(k) || FOE_RE.test(k)) { o.__pfx = 1; o.preFX.addShadow(-1, 1.5, 0.08, 1, 0x000000, 6, 0.9); sys.__fxCount++; }
+      } catch (e) { o.__pfx = 1; warn('fx', e); }
+    }
+    // hit shake: a HUD text such as "LIVES 3/5" or "HP: 80" that goes down means the player got hurt
+    (scene.children.list || []).forEach((t) => {
+      if (t.type !== 'Text' || !t.visible || t.__pfxHud === 0) return;
+      const m = /(lives|hp|health)\D{0,6}(\d+)/i.exec(String(t.text || ''));
+      if (!m) { if (t.__pfxHud === undefined) t.__pfxHud = 0; return; }
+      const v = parseInt(m[2], 10);
+      if (typeof t.__pfxHud === 'number' && t.__pfxHud > 0 && v < t.__pfxHud) { try { cam.shake(150, 0.006); cam.flash(90, 255, 60, 60, true); } catch (_) { /* camera gone */ } }
+      t.__pfxHud = v || 1e-6;
+    });
+  }
+  function patchBursts(P) {
+    const wrap = (proto, name) => {
+      const orig = proto && proto[name]; if (typeof orig !== 'function' || orig.__pfxWrapped) return;
+      proto[name] = function () { try { if (this.__pfxPick && !this.__pfxGone && FX_ON()) { this.__pfxGone = true; burst(this); } } catch (_) { /* never break the game */ } return orig.apply(this, arguments); };
+      proto[name].__pfxWrapped = true;
+    };
+    wrap(P.Physics && P.Physics.Arcade && P.Physics.Arcade.Sprite && P.Physics.Arcade.Sprite.prototype, 'disableBody');
+    wrap(P.GameObjects && P.GameObjects.GameObject && P.GameObjects.GameObject.prototype, 'destroy');
+  }
+
   function patch(P) {
     if (!P || !P.Game || P.Game.prototype.__prosperLook) return;
-    if (window.PROSPER_LOOK !== false) { try { patchPalette(P); } catch (e) { warn('palette', e); } }
+    if (window.PROSPER_LOOK !== false) { try { patchPalette(P); } catch (e) { warn('palette', e); } try { patchBursts(P); } catch (e) { warn('bursts', e); } }
     const boot = P.Game.prototype.boot;
     P.Game.prototype.__prosperLook = true;
     P.Game.prototype.boot = function () {
@@ -246,6 +307,7 @@
       this.events.on('poststep', () => {
         if ((n++ % 10) !== 0) return;
         try { this.scene.getScenes(true).forEach(dress); } catch (e) { warn('scan', e); }
+        if (FX_ON()) { try { this.scene.getScenes(true).forEach(fx); } catch (e) { warn('fx scan', e); } }
       });
       return out;
     };
