@@ -99,3 +99,10 @@ Running log. After each finished piece of work, add a line here (newest first) a
 - New POST /activation/claim-launch (routes/activation.py): code + email -> Worker /launch/claim -> PIN -> same activate path. Setup wizard (routes/setup_page.html, step 2) and the UI License page (LicensePage.tsx) have a "Launch offer: 2 months free" box. Tests: tests/test_claim_launch.py (5 pass, mocked server).
 - NOT in the shipped build (#62). Needs a new release build; the UI source change also needs the UI rebuilt. Lives on graphics/look-v1 (descends from the release branch), merge into the release branch to ship.
 - Activated the owner's second PIN on the instabox test machine from a fresh download of the public Linux zip: "Activated. Plan: pro".
+
+## 2026-10-18 evening: Paystack LIVE
+- Live Paystack secret set in BOTH places: Worker `prosper-licensing` (`wrangler secret put PAYSTACK_SECRET_KEY`) and the box `/data/home/licensing/.dev.vars` (service `prosper-lic` restarted; the old test key is in `.dev.vars.test-key.bak`, chmod 600). The key value is NOT in git.
+- Checked on the live site: `POST /orders/card {tier:"prosper",term:"month",email}` returns a checkout.paystack.com URL (order left unpaid). The key's balance call returns NGN.
+- NOT yet verified: a real payment end to end (pay, PIN email, activate). Owner to pay the smallest amount once.
+- Credentials: the Cloudflare token and the instabox key (pasted by the owner) are kept only in `/workspace/creds/` (mode 600, outside git). Owner should still rotate them, plus the live Paystack key that was pasted in chat.
+- Release version chosen by the owner: 0.1.1 (release after the model finishes).
