@@ -57,3 +57,7 @@ Running log. After each finished piece of work, add a line here (newest first) a
 - Kernel v4 may still be running in parallel on the old set: stop it in the Kaggle UI to save GPU quota.
 - Fetch: `train_on_kaggle.py fetch --target 2b --dataset v2 --out <dir>`.
 - 2026-10-18: killed v4 by deleting kernel prosper-lora-train-2b (Kaggle CLI has no cancel); re-pushed as version 1 on the v2 set (2 epochs). Kaggle API quota readout: GPU used 31202 s vs "totalTimeAllowed" 21600 s, refresh 2026-10-24: watch whether the run is cut off.
+
+## 2026-10-18 graphics plan
+- Wrote Docs/GRAPHICS-PLAN.md: baseline facts (8/10 pass gate but 5/10 look clean), open-source competitors (OpenGame, game-exa, threejs-game-skills), techniques (three.js Look.js exists; Phaser has no equivalent; Phaser 3.60 FX), asset-model licences (to verify), 7-phase roadmap with acceptance tests and rollbacks, open decisions.
+- Nothing visual was changed. Decisions needed from owner: freeze baseline before launch; 2D first; preset count; asset generation in scope.
