@@ -47,20 +47,26 @@ DONE = ("COMPLETE", "ERROR", "CANCEL", "FAILED")
 # ── The notebook. __CONFIG__ is replaced with the run settings. Runs on Kaggle (or locally with `smoke`). ─────────────────────────
 KERNEL_SRC = r'''
 import glob, json, math, os, random, re, subprocess, sys, time
-os.environ["CUDA_VISIBLE_DEVICES"] = "0"; os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"            # one GPU: Trainer would wrap the model in DataParallel across the two T4s, which breaks the LoRA/loss path
+WORLD = int(os.environ.get("WORLD_SIZE", "1")); RANK = int(os.environ.get("RANK", "0")); LRANK = int(os.environ.get("LOCAL_RANK", "0"))
+if WORLD == 1: os.environ["CUDA_VISIBLE_DEVICES"] = "0"                                             # single process: one GPU. Two T4s run as two DDP processes, one GPU each (the launcher in train.py)
+os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 CFG = json.loads(r"""__CONFIG__""")
 T0 = time.time()
 OUT = os.environ.get("PROSPER_OUT", "/kaggle/working")
 DATA = os.environ.get("PROSPER_DATA_DIR", "/kaggle/input")
 SMOKE = bool(os.environ.get("PROSPER_SMOKE"))
-def log(*a): print(f"[{(time.time()-T0)/60:6.1f}m]", *a, flush=True)
+def log(*a):
+    if RANK == 0: print(f"[{(time.time()-T0)/60:6.1f}m]", *a, flush=True)
 
-if not SMOKE:
+if not SMOKE and WORLD == 1 and not os.environ.get("PROSPER_PIPPED"):
     subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "torchao"])                      # Kaggle's torchao is too old for current peft/transformers
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "transformers", "peft", "accelerate", "bitsandbytes", "datasets"])
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "flash-linear-attention"])      # fast kernels for hybrid layers; optional
 
 import torch
+if WORLD > 1:
+    import torch.distributed as dist
+    torch.cuda.set_device(LRANK); dist.init_process_group("nccl", device_id=torch.device("cuda", LRANK))
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, Trainer, TrainerCallback, TrainingArguments
 from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 
@@ -130,8 +136,8 @@ def build(name):
     if SMOKE: kw["dtype"] = torch.float32
     elif CFG["quant"]:
         kw.update(quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
-                                                          bnb_4bit_compute_dtype=torch.float16), device_map={"": 0}, dtype=torch.float16)
-    else: kw.update(dtype=torch.float32 if CFG.get("fp32") else torch.float16, device_map={"": 0})     # fp32 weights + fp16 autocast: Granite overflows in pure fp16
+                                                          bnb_4bit_compute_dtype=torch.float16), device_map={"": LRANK}, dtype=torch.float16)
+    else: kw.update(dtype=torch.float32 if CFG.get("fp32") else torch.float16, device_map={"": LRANK})     # fp32 weights + fp16 autocast: Granite overflows in pure fp16
     try: model = AutoModelForCausalLM.from_pretrained(name, **kw)
     except Exception as e:                                         # some releases register only the multimodal class
         log("causal-LM load failed, trying image-text-to-text:", str(e)[:160])
@@ -168,11 +174,12 @@ def lm_loss(model, input_ids, labels, attention_mask):
             return tot / max(1, int(keep.sum()))
         except (AttributeError, TypeError) as e:
             log("chunked loss unavailable, using the stock loss:", type(e).__name__, str(e)[:120]); _FAST["ok"] = False
-    return model(input_ids=input_ids, attention_mask=attention_mask, labels=labels).loss
+    return _ORIG["fwd"](input_ids=input_ids, attention_mask=attention_mask, labels=labels).loss
+_ORIG = {}
 
 class LMTrainer(Trainer):
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
-        loss = lm_loss(model, inputs["input_ids"], inputs["labels"], inputs["attention_mask"])
+        loss = model(input_ids=inputs["input_ids"], labels=inputs["labels"], attention_mask=inputs["attention_mask"])["loss"]    # goes through DDP.forward, so the gradients are synced
         return (loss, None) if return_outputs else loss
 
 def probe(tok, model, rows, steps=6):
@@ -202,6 +209,8 @@ for ML in (CFG["max_len"], CFG["max_len"] // 2):                       # a small
             va = [e for r in val_raw for e in encode(tok, r, ML)]
             n_tok = sum(len(e["input_ids"]) for e in tr)
             tps = probe(tok, model, tr)
+            if WORLD > 1:
+                t_ = torch.tensor([tps], device=f"cuda:{LRANK}"); dist.all_reduce(t_, op=dist.ReduceOp.MIN); tps = float(t_) * WORLD * 0.9     # slowest card, times the cards, minus sync overhead
             epochs = min(CFG["epochs"], 0.85 * budget * tps / n_tok)
             log(f"{name}: {tps:.0f} tok/s, {n_tok/1e6:.2f}M train tokens ({len(tr)} rows) -> {epochs:.2f} epochs fit the budget")
             if epochs >= CFG["min_epochs"] or SMOKE:
@@ -215,23 +224,33 @@ name, tok, model, tr, va, n_tok, tps, epochs = chosen
 
 class Stop(TrainerCallback):
     def on_step_end(self, args, state, control, **kw):
-        if time.time() - T0 > budget: control.should_training_stop = True; control.should_save = True; log("time budget reached, stopping")
+        over = time.time() - T0 > budget
+        if WORLD > 1:
+            t_ = torch.tensor([1.0 if over else 0.0], device=f"cuda:{LRANK}"); dist.all_reduce(t_, op=dist.ReduceOp.MAX); over = bool(t_.item())
+        if over: control.should_training_stop = True; control.should_save = True; log("time budget reached, stopping")
         return control
 
+_ORIG["fwd"] = model.forward
+def _fwd(input_ids=None, labels=None, attention_mask=None, **kw): return {"loss": lm_loss(model, input_ids, labels, attention_mask)}
+if WORLD > 1: model.forward = _fwd                                  # DDP.forward must return the loss itself: the chunked loss bypasses the stock forward
 steps_cap = CFG.get("smoke_steps") if SMOKE else None
 import inspect
-steps_total = max(1, math.ceil(len(tr) * epochs / CFG["grad_accum"]))
+GA = max(1, CFG["grad_accum"] // WORLD)                                # same effective batch as one card
+steps_total = max(1, math.ceil(len(tr) * epochs / (GA * WORLD)))
 akw = dict(
     output_dir=f"{OUT}/ckpt", num_train_epochs=epochs, per_device_train_batch_size=1, per_device_eval_batch_size=1,
-    gradient_accumulation_steps=CFG["grad_accum"], learning_rate=CFG["lr"], lr_scheduler_type="cosine", warmup_steps=max(1, int(0.03 * steps_total)),
+    gradient_accumulation_steps=GA, learning_rate=CFG["lr"], lr_scheduler_type="cosine", warmup_steps=max(1, int(0.03 * steps_total)),
     weight_decay=0.0, logging_steps=5, save_steps=100, save_total_limit=2, fp16=not SMOKE, bf16=False, gradient_checkpointing=not SMOKE,
     report_to="none", remove_unused_columns=False, max_steps=steps_cap or -1, optim="adamw_torch", dataloader_num_workers=0,
-    eval_strategy="no", use_cpu=SMOKE)
+    eval_strategy="no", use_cpu=SMOKE, ddp_find_unused_parameters=False, ddp_timeout=7200, gradient_checkpointing_kwargs={"use_reentrant": False})
 ok = inspect.signature(TrainingArguments.__init__).parameters
 args = TrainingArguments(**{k: v for k, v in akw.items() if k in ok})                # transformers renames arguments between releases
 trainer = LMTrainer(model=model, args=args, train_dataset=DS(tr), eval_dataset=DS(va[:CFG["eval_rows"]]),
                   data_collator=lambda b: collate(b, tok.pad_token_id), callbacks=[Stop()])
 res = trainer.train()
+if WORLD > 1:
+    dist.barrier(); model.forward = _ORIG["fwd"]
+    if RANK != 0: dist.destroy_process_group(); sys.exit(0)
 model.save_pretrained(f"{OUT}/adapter"); tok.save_pretrained(f"{OUT}/adapter")
 log("adapter saved")
 
@@ -262,7 +281,7 @@ for r in [r for r in val_raw if r["meta"]["type"] in ("unit_build", "seed_part",
 with open(f"{OUT}/samples.jsonl", "w") as f:
     for s in samples: f.write(json.dumps(s) + "\n")
 json.dump({"model": name, "tokens_per_s": tps, "train_tokens": n_tok, "epochs_planned": epochs, "train_rows": len(tr), "val_rows": len(va),
-           "train_loss": res.training_loss, "eval": ev, "minutes": (time.time() - T0) / 60, "config": CFG}, open(f"{OUT}/report.json", "w"), indent=1)
+           "train_loss": res.training_loss, "eval": ev, "minutes": (time.time() - T0) / 60, "gpus": WORLD, "config": CFG}, open(f"{OUT}/report.json", "w"), indent=1)
 log("done")
 '''
 
@@ -327,10 +346,33 @@ def config(args) -> dict:
             "drop_types": [], "always_types": ["gate_failure", "git_fix"], "assistant_prefix": "", "eval_rows": 60, "n_samples": 6, "gen_tokens": 1200}
 
 
-def write_kernel_src(dest: Path, cfg: dict) -> Path:
+LAUNCHER = r'''
+import os, subprocess, sys
+OUT = "/kaggle/working"
+TRAIN = __TRAIN__
+subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "torchao"])
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "transformers", "peft", "accelerate", "bitsandbytes", "datasets"])
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "flash-linear-attention"])
+open(f"{OUT}/prosper_train.py", "w").write(TRAIN)
+env = dict(os.environ, PROSPER_PIPPED="1")
+n = len([l for l in subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True).stdout.splitlines() if l.startswith("GPU")])
+print(f"launcher: {n} GPU(s) visible", flush=True)
+ok = False
+if n >= 2:
+    r = subprocess.run([sys.executable, "-m", "torch.distributed.run", "--nproc_per_node=2", f"{OUT}/prosper_train.py"], env=env)
+    ok = r.returncode == 0 and os.path.exists(f"{OUT}/report.json")
+    print("two-GPU run", "finished" if ok else f"FAILED (exit {r.returncode}); falling back to one GPU", flush=True)
+if not ok:
+    r = subprocess.run([sys.executable, f"{OUT}/prosper_train.py"], env=env)
+    sys.exit(r.returncode)
+'''
+
+
+def write_kernel_src(dest: Path, cfg: dict, launcher: bool = False) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     p = dest / "train.py"
-    p.write_text(KERNEL_SRC.replace("__CONFIG__", json.dumps(cfg)))
+    src = KERNEL_SRC.replace("__CONFIG__", json.dumps(cfg))
+    p.write_text(LAUNCHER.replace("__TRAIN__", repr(src)) if launcher else src)
     return p
 
 
@@ -363,7 +405,7 @@ def cmd_train(args) -> None:
     k, user = kaggle_bin(), username(args)
     kd = Path(args.work) / "kernel"
     shutil.rmtree(kd, ignore_errors=True)
-    write_kernel_src(kd, config(args))
+    write_kernel_src(kd, config(args), launcher=True)
     (kd / "kernel-metadata.json").write_text(json.dumps({
         "id": f"{user}/{slug(args)}", "title": "Prosper LoRA train" + ("" if args.target == "9b" else " " + args.target), "code_file": "train.py", "language": "python", "kernel_type": "script",
         "is_private": "true", "enable_gpu": "true", "enable_tpu": "false", "enable_internet": "true", "dataset_sources": [f"{user}/{data_slug(args)}"],
