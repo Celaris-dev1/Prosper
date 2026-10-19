@@ -47,6 +47,7 @@ def test_preset_registers_prosper_local_without_a_real_key(tmp_path, monkeypatch
     out = asyncio.run(api.register_prosper_local(api.LocalModel(skip_test=True)))
     assert out["saved"] and out["name"] == "prosper-local"
     assert cp.attempts() == [("prosper-local", "http://127.0.0.1:8081/v1", "prosper-2b", ["local"])]
+    assert cp.attempts(prompt_tokens=7000) == []        # a request past its limit goes to other providers
 
 
 def test_preset_reports_a_server_that_is_not_running(tmp_path, monkeypatch):

@@ -24,6 +24,7 @@ class NewProvider(BaseModel):
     model: str
     protocol: str = "openai"
     slots: int = 4
+    max_prompt_tokens: int = 0
     skip_test: bool = False
 
 
@@ -64,7 +65,7 @@ async def add_custom(p: NewProvider):
             result = {"ok": True, "seconds": round(time.time() - t0, 2), "reply": (content or "")[:60]}
         except Exception as e:
             raise HTTPException(status_code=422, detail=f"test call failed, nothing saved: {str(e)[:300]}")
-    custom_providers.add(name, p.base_url, p.api_key, p.model, protocol, p.slots)
+    custom_providers.add(name, p.base_url, p.api_key, p.model, protocol, p.slots, p.max_prompt_tokens)
     return {"saved": True, "name": name, "test": result}
 
 
@@ -84,6 +85,9 @@ async def delete_custom(name: str):
 
 
 PROSPER_LOCAL_URL = "http://127.0.0.1:8081/v1"
+# The small model was trained on a 2048-token window and its server refuses prompts past about 6k tokens. Declaring the limit here makes the
+# router leave it out of bigger requests up front; a 413 from the server would instead park the provider for every later call.
+LOCAL_MAX_PROMPT_TOKENS = 6000
 
 
 class LocalModel(BaseModel):
@@ -98,7 +102,7 @@ async def register_prosper_local(p: LocalModel = LocalModel()):
     server that is not running is reported here instead of failing the first build."""
     try:
         return await add_custom(NewProvider(name="prosper-local", base_url=p.base_url, api_key="local", model="prosper-2b",
-                                            slots=1, skip_test=p.skip_test))
+                                            slots=1, max_prompt_tokens=LOCAL_MAX_PROMPT_TOKENS, skip_test=p.skip_test))
     except HTTPException as e:
         if e.status_code == 422:
             raise HTTPException(status_code=422, detail="The local Prosper model is not answering at " + p.base_url

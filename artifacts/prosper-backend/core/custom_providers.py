@@ -86,7 +86,7 @@ def validate(name: str, base_url: str, api_key: str, model: str, protocol: str) 
     return None
 
 
-def add(name: str, base_url: str, api_key: str, model: str, protocol: str = "openai", slots: int = 4) -> None:
+def add(name: str, base_url: str, api_key: str, model: str, protocol: str = "openai", slots: int = 4, max_prompt_tokens: int = 0) -> None:
     name = (name or "").strip().lower()
     protocol = (protocol or "openai").strip().lower()
     why = validate(name, base_url, api_key, model, protocol)
@@ -95,7 +95,7 @@ def add(name: str, base_url: str, api_key: str, model: str, protocol: str = "ope
     with _LOCK:
         data = _read()
         data[name] = {"name": name, "base_url": _clean_base(base_url, protocol), "api_key": api_key.strip(), "model": model.strip(),
-                      "protocol": protocol, "slots": max(int(slots), 0)}
+                      "protocol": protocol, "slots": max(int(slots), 0), "max_prompt_tokens": max(int(max_prompt_tokens or 0), 0)}
         _write({k: v for k, v in data.items() if k in _file_names() or k == name})
 
 
