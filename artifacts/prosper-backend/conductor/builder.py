@@ -2925,6 +2925,11 @@ class UnitBuilder:
         elif unit.id in _strong and (os.environ.get("PROSPER_FIRST_PROVIDER") or os.environ.get("PROSPER_STRONG_PROVIDER")):
             from core import cost_router as _cr
             _tok = _cr.FIRST_PROVIDER_OVERRIDE.set(os.environ.get("PROSPER_STRONG_PROVIDER", "vyce"))
+        elif os.environ.get("PROSPER_UNIT_PROVIDER") and unit.id not in _strong:
+            # Hybrid mode: planning and the strong units stay on the normal providers, ordinary units go to this one first (for example the
+            # small local Prosper model, `prosper-local`). The others stay behind it as fallbacks, so a refused or failed call moves on.
+            from core import cost_router as _cr
+            _tok = _cr.FIRST_PROVIDER_OVERRIDE.set(os.environ["PROSPER_UNIT_PROVIDER"])
         from core.llm import CURRENT_UNIT as _CU
         _ut = _CU.set(unit.id)                     # the usage log says which unit each model call served
         try:

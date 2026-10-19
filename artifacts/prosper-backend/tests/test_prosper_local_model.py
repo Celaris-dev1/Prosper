@@ -57,3 +57,10 @@ def test_preset_reports_a_server_that_is_not_running(tmp_path, monkeypatch):
     with pytest.raises(HTTPException) as e:
         asyncio.run(api.register_prosper_local(api.LocalModel(base_url="http://127.0.0.1:9/v1")))
     assert e.value.status_code == 422 and "serve.py" in e.value.detail
+
+
+def test_oversized_prompt_is_refused_cleanly():
+    from scripts.prosper_model import serve
+    app, _ = _app()
+    r = TestClient(app).post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "x" * (serve.MAX_PROMPT_CHARS + 10)}]})
+    assert r.status_code == 413 and "at most" in r.json()["detail"]

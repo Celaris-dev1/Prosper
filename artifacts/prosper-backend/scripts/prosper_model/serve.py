@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Callable, List
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -27,6 +27,7 @@ MODEL_NAME = "prosper-2b"
 # more (a 2B model on a T4 then spends 10+ minutes), so generation stops here and the line is kept.
 STOP_TEXT = "=== END OF RESPONSE ==="
 MAX_NEW = int(os.getenv("PROSPER_MODEL_MAX_NEW", "6000"))
+MAX_PROMPT_CHARS = int(os.getenv("PROSPER_MODEL_MAX_PROMPT_CHARS", "20000"))   # about 6k tokens; the model was trained on a 2048-token window
 _GPU = threading.Lock()          # one generation at a time; parallel requests wait instead of failing at a proxy
 
 
@@ -79,8 +80,11 @@ def make_app(generate: Callable[[str, int, float], tuple]) -> FastAPI:
     async def chat(req: ChatRequest):
         # A long answer takes minutes. Proxies and tunnels (Cloudflare drops a request after 100 s of silence) need bytes sooner, so the
         # headers go out at once and a space is sent every 15 s while the model works. Leading whitespace is valid JSON.
+        prompt = chatml(req.messages)
+        if len(prompt) > MAX_PROMPT_CHARS:      # a clean refusal lets the caller fall back to another provider; a crash mid-stream cannot be retried
+            raise HTTPException(status_code=413, detail=f"prompt is {len(prompt)} characters; this model takes at most {MAX_PROMPT_CHARS}")
         task = asyncio.get_running_loop().run_in_executor(
-            None, _locked(generate), chatml(req.messages), max(1, min(req.max_tokens, MAX_NEW)), req.temperature)
+            None, _locked(generate), prompt, max(1, min(req.max_tokens, MAX_NEW)), req.temperature)
 
         async def body():
             while True:
