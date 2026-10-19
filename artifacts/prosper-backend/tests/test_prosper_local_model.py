@@ -18,6 +18,7 @@ def _app():
 
 def test_server_answers_in_the_openai_shape_and_builds_chatml(monkeypatch):
     monkeypatch.delenv("PROSPER_MODEL_SYSTEM", raising=False)
+    from scripts.prosper_model import serve
     app, seen = _app()
     c = TestClient(app)
     assert c.get("/health").json()["ok"] is True
@@ -25,7 +26,7 @@ def test_server_answers_in_the_openai_shape_and_builds_chatml(monkeypatch):
     r = c.post("/v1/chat/completions", json={"messages": [{"role": "system", "content": "S"}, {"role": "user", "content": "U"}], "max_tokens": 99999}).json()
     assert r["choices"][0]["message"]["content"].startswith("=== a.ts ===") and r["usage"]["total_tokens"] == 19
     assert seen["prompt"] == "<|im_start|>system\nS<|im_end|>\n<|im_start|>user\nU<|im_end|>\n<|im_start|>assistant\n"
-    assert seen["max_new"] == 8192 and seen["temperature"] == 0.0
+    assert seen["max_new"] == serve.MAX_NEW and seen["temperature"] == 0.0
 
 
 def test_default_system_prompt_only_when_none_given(monkeypatch):

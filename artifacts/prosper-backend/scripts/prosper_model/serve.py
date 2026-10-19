@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import json
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Callable, List
@@ -22,6 +23,11 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 MODEL_NAME = "prosper-2b"
+# Prosper's unit prompts ask for this line at the end of an answer. The model often does not stop on its own and writes thousands of tokens
+# more (a 2B model on a T4 then spends 10+ minutes), so generation stops here and the line is kept.
+STOP_TEXT = "=== END OF RESPONSE ==="
+MAX_NEW = int(os.getenv("PROSPER_MODEL_MAX_NEW", "6000"))
+_GPU = threading.Lock()          # one generation at a time; parallel requests wait instead of failing at a proxy
 
 
 # The base model answers "I am Qwen" without a system message, so requests that carry none get this one.
@@ -50,6 +56,13 @@ class ChatRequest(BaseModel):
     temperature: float = 0.0
 
 
+def _locked(generate):
+    def run(*a):
+        with _GPU:
+            return generate(*a)
+    return run
+
+
 def make_app(generate: Callable[[str, int, float], tuple]) -> FastAPI:
     """`generate(prompt, max_new_tokens, temperature) -> (text, prompt_tokens, completion_tokens)`; injected so tests need no GPU."""
     app = FastAPI(title="Prosper model")
@@ -67,7 +80,7 @@ def make_app(generate: Callable[[str, int, float], tuple]) -> FastAPI:
         # A long answer takes minutes. Proxies and tunnels (Cloudflare drops a request after 100 s of silence) need bytes sooner, so the
         # headers go out at once and a space is sent every 15 s while the model works. Leading whitespace is valid JSON.
         task = asyncio.get_running_loop().run_in_executor(
-            None, generate, chatml(req.messages), max(1, min(req.max_tokens, 8192)), req.temperature)
+            None, _locked(generate), chatml(req.messages), max(1, min(req.max_tokens, MAX_NEW)), req.temperature)
 
         async def body():
             while True:
@@ -105,7 +118,8 @@ def load_generator(adapter: Path, cpu: bool) -> Callable[[str, int, float], tupl
         x = tok(prompt, return_tensors="pt", add_special_tokens=False).to(device)
         kw = dict(do_sample=True, temperature=temperature) if temperature > 0 else dict(do_sample=False)
         with torch.no_grad():
-            o = model.generate(**x, max_new_tokens=max_new, repetition_penalty=1.03, eos_token_id=end, pad_token_id=tok.eos_token_id, **kw)
+            o = model.generate(**x, max_new_tokens=max_new, repetition_penalty=1.03, eos_token_id=end, pad_token_id=tok.eos_token_id,
+                               stop_strings=[STOP_TEXT], tokenizer=tok, **kw)
         new = o[0][x["input_ids"].shape[1]:]
         return tok.decode(new, skip_special_tokens=True), int(x["input_ids"].shape[1]), int(new.shape[0])
 
