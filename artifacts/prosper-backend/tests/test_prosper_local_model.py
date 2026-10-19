@@ -16,7 +16,8 @@ def _app():
     return serve.make_app(gen), seen
 
 
-def test_server_answers_in_the_openai_shape_and_builds_chatml():
+def test_server_answers_in_the_openai_shape_and_builds_chatml(monkeypatch):
+    monkeypatch.delenv("PROSPER_MODEL_SYSTEM", raising=False)
     app, seen = _app()
     c = TestClient(app)
     assert c.get("/health").json()["ok"] is True
@@ -25,6 +26,16 @@ def test_server_answers_in_the_openai_shape_and_builds_chatml():
     assert r["choices"][0]["message"]["content"].startswith("=== a.ts ===") and r["usage"]["total_tokens"] == 19
     assert seen["prompt"] == "<|im_start|>system\nS<|im_end|>\n<|im_start|>user\nU<|im_end|>\n<|im_start|>assistant\n"
     assert seen["max_new"] == 8192 and seen["temperature"] == 0.0
+
+
+def test_default_system_prompt_only_when_none_given(monkeypatch):
+    from scripts.prosper_model import serve
+    monkeypatch.delenv("PROSPER_MODEL_SYSTEM", raising=False)
+    p = serve.chatml([{"role": "user", "content": "Who are you?"}])
+    assert p.startswith("<|im_start|>system\nYou are Prosper") and "Qwen" in p  # the prompt forbids claiming Qwen
+    assert serve.chatml([{"role": "system", "content": "S"}, {"role": "user", "content": "U"}]).count("<|im_start|>system") == 1
+    monkeypatch.setenv("PROSPER_MODEL_SYSTEM", "")
+    assert serve.chatml([{"role": "user", "content": "U"}]).startswith("<|im_start|>user")
 
 
 def test_preset_registers_prosper_local_without_a_real_key(tmp_path, monkeypatch):

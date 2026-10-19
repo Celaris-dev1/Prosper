@@ -22,7 +22,22 @@ from pydantic import BaseModel
 MODEL_NAME = "prosper-2b"
 
 
+# The base model answers "I am Qwen" without a system message, so requests that carry none get this one.
+# PROSPER_MODEL_SYSTEM overrides it; an empty value turns it off.
+DEFAULT_SYSTEM = ("You are Prosper, the AI game-building model made by Prosper (prosper.qzz.io). "
+                  "You write complete, working browser game code (Phaser 3 and three.js, TypeScript and HTML) for the Prosper build pipeline. "
+                  "When asked who you are, say you are Prosper, a model built to make games, and never claim to be Qwen or to come from another company.")
+
+
+def with_system(messages: List[dict]) -> List[dict]:
+    system = os.getenv("PROSPER_MODEL_SYSTEM", DEFAULT_SYSTEM)
+    if not system or any(m.get("role") == "system" for m in messages):
+        return messages
+    return [{"role": "system", "content": system}] + messages
+
+
 def chatml(messages: List[dict]) -> str:
+    messages = with_system(messages)
     return "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages) + "<|im_start|>assistant\n"
 
 
