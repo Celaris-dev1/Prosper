@@ -73,7 +73,23 @@ jobs:
   windows:
     executor: { name: win/default, size: large }
     steps:
-      - run: { name: Python 3.12, shell: powershell.exe, command: "choco install -y python312 --no-progress; $env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine'); Get-ChildItem C:\\Python312 | Select -First 5; & C:\\Python312\\python.exe --version" }
+      - run:
+          name: Python 3.12
+          shell: powershell.exe
+          command: |
+            # python.org first (the Chocolatey community feed returned 503 on two builds in a row); Chocolatey stays as the fallback.
+            $ErrorActionPreference = "Continue"
+            $ok = $false
+            for ($i = 1; $i -le 3 -and -not $ok; $i++) {
+              try {
+                Invoke-WebRequest -UseBasicParsing -Uri "https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe" -OutFile "$env:TEMP\py312.exe"
+                $p = Start-Process -FilePath "$env:TEMP\py312.exe" -ArgumentList "/quiet","InstallAllUsers=1","PrependPath=1","Include_launcher=1","Include_test=0" -Wait -PassThru
+                if ($p.ExitCode -eq 0) { $ok = $true }
+              } catch { Write-Host "python.org attempt $i failed: $_"; Start-Sleep -Seconds (5 * $i) }
+            }
+            if (-not $ok) { choco install -y python312 --no-progress }
+            py -3.12 --version
+            if ($LASTEXITCODE -ne 0) { exit 1 }
       - build-and-test:
           pip: "py -3.12"
   mac:
