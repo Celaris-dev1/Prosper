@@ -10,6 +10,7 @@ Endpoints: GET /health, GET /v1/models, POST /v1/chat/completions (no streaming)
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import time
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import Callable, List
 
 from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 MODEL_NAME = "prosper-2b"
@@ -61,11 +63,25 @@ def make_app(generate: Callable[[str, int, float], tuple]) -> FastAPI:
         return {"object": "list", "data": [{"id": MODEL_NAME, "object": "model", "owned_by": "prosper"}]}
 
     @app.post("/v1/chat/completions")
-    def chat(req: ChatRequest):
-        text, pt, ct = generate(chatml(req.messages), max(1, min(req.max_tokens, 8192)), req.temperature)
-        return {"id": f"chatcmpl-{int(time.time() * 1000)}", "object": "chat.completion", "created": int(time.time()), "model": MODEL_NAME,
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": pt + ct}}
+    async def chat(req: ChatRequest):
+        # A long answer takes minutes. Proxies and tunnels (Cloudflare drops a request after 100 s of silence) need bytes sooner, so the
+        # headers go out at once and a space is sent every 15 s while the model works. Leading whitespace is valid JSON.
+        task = asyncio.get_running_loop().run_in_executor(
+            None, generate, chatml(req.messages), max(1, min(req.max_tokens, 8192)), req.temperature)
+
+        async def body():
+            while True:
+                done, _ = await asyncio.wait({task}, timeout=15)
+                if done:
+                    break
+                yield b" "
+            text, pt, ct = task.result()
+            yield json.dumps({"id": f"chatcmpl-{int(time.time() * 1000)}", "object": "chat.completion", "created": int(time.time()),
+                              "model": MODEL_NAME,
+                              "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
+                              "usage": {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": pt + ct}}).encode()
+
+        return StreamingResponse(body(), media_type="application/json")
 
     return app
 
