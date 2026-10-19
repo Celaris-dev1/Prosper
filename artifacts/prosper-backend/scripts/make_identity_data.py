@@ -73,6 +73,9 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--src", default="prosper-all.clean", help="file stem in --data, e.g. prosper-v2")
+    ap.add_argument("--dst", default="", help="file stem in --out (default: same as --src)")
+    ap.add_argument("--sample", type=int, default=0, help="keep only this many random rows of the source train set (a short top-up run, so the identity rows are not drowned)")
     a = ap.parse_args()
     rng = random.Random(a.seed)
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -88,9 +91,14 @@ def main() -> None:
     rng.shuffle(recs)
     val, train = recs[:12], recs[12:]
     for split, extra in (("train", train * a.repeat), ("val", val)):
-        src = Path(a.data) / f"prosper-all.clean.{split}.jsonl"
-        dst = out / src.name
-        shutil.copyfile(src, dst)
+        src = Path(a.data) / f"{a.src}.{split}.jsonl"
+        dst = out / f"{a.dst or a.src}.{split}.jsonl"
+        if a.sample and split == "train":
+            rows = src.read_text().splitlines()
+            rng.shuffle(rows)
+            dst.write_text("\n".join(rows[:a.sample]) + "\n")
+        else:
+            shutil.copyfile(src, dst)
         with dst.open("a") as f:
             for r in extra:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")

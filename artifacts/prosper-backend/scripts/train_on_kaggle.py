@@ -34,6 +34,7 @@ from pathlib import Path
 
 DATASETS = {"all": {"slug": "prosper-train-data", "train": "prosper-all.clean.train.jsonl", "val": "prosper-all.clean.val.jsonl", "title": "Prosper train data"},
             "v2": {"slug": "prosper-train-v2", "train": "prosper-v2.train.jsonl", "val": "prosper-v2.val.jsonl", "title": "Prosper train v2"},
+            "identity": {"slug": "prosper-train-identity", "train": "prosper-id.train.jsonl", "val": "prosper-id.val.jsonl", "title": "Prosper train identity"},
             "integration": {"slug": "prosper-integration-data", "train": "prosper-int.train.jsonl", "val": "prosper-int.val.jsonl", "title": "Prosper integration data"}}
 KERNEL_SLUG = "prosper-lora-train"            # the 2b target adds "-2b"
 # target -> models to try in order, 4-bit or not, LoRA rank, learning rate, epochs, gradient accumulation
@@ -148,7 +149,10 @@ def build(name):
     elif not SMOKE: model.gradient_checkpointing_enable(); model.enable_input_require_grads()
     model.config.use_cache = False
     lc = LoraConfig(r=CFG["lora_r"], lora_alpha=CFG["lora_r"] * 2, lora_dropout=0.05, target_modules="all-linear", task_type="CAUSAL_LM")
-    model = get_peft_model(model, lc)
+    if CFG.get("init_adapter"):                                    # a short top-up: keep training the adapter of an earlier run
+        from peft import PeftModel
+        model = PeftModel.from_pretrained(model, os.path.dirname(glob.glob("/kaggle/input/**/adapter_config.json", recursive=True)[0]), is_trainable=True)
+    else: model = get_peft_model(model, lc)
     for _, prm in model.named_parameters():
         if prm.requires_grad: prm.data = prm.data.float()           # fp16 training needs fp32 trainable weights
     return tok, model
@@ -346,7 +350,7 @@ def config(args) -> dict:
             "epochs": pick(args, "epochs"), "min_epochs": args.min_epochs, "max_len": args.max_len or PRESETS[args.target].get("max_len", 4096), "train_file": DATASETS[dataset(args)]["train"],
             "val_file": DATASETS[dataset(args)]["val"], "lora_r": pick(args, "lora_r"),
             "lr": pick(args, "lr"), "grad_accum": pick(args, "grad_accum"), "time_budget_h": args.time_budget_h,
-            "drop_types": [], "always_types": ["gate_failure", "git_fix"], "assistant_prefix": "", "eval_rows": 60, "n_samples": 6, "gen_tokens": 1200}
+            "init_adapter": bool(getattr(args, "init_adapter", None)), "drop_types": [], "always_types": ["gate_failure", "git_fix"], "assistant_prefix": "", "eval_rows": 60, "n_samples": 6, "gen_tokens": 1200}
 
 
 LAUNCHER = r'''
@@ -417,7 +421,7 @@ def cmd_train(args) -> None:
     write_kernel_src(kd, config(args), launcher=True)
     (kd / "kernel-metadata.json").write_text(json.dumps({
         "id": f"{user}/{slug(args)}", "title": "Prosper LoRA train" + ("" if args.target == "9b" else " " + args.target), "code_file": "train.py", "language": "python", "kernel_type": "script",
-        "is_private": "true", "enable_gpu": "true", "enable_tpu": "false", "enable_internet": "true", "dataset_sources": [f"{user}/{data_slug(args)}"],
+        "is_private": "true", "enable_gpu": "true", "enable_tpu": "false", "enable_internet": "true", "dataset_sources": [f"{user}/{data_slug(args)}"] + ([f"{user}/{args.init_adapter}"] if args.init_adapter else []),
         "competition_sources": [], "kernel_sources": [], "model_sources": []}, indent=1))
     if args.dry_run:
         print("dry run: kernel written to", kd)
@@ -499,6 +503,7 @@ def main() -> int:
     ap.add_argument("--max-len", type=int, help="training window; longer answers are split into parts, not cut")
     ap.add_argument("--lora-r", type=int)
     ap.add_argument("--lr", type=float)
+    ap.add_argument("--init-adapter", help="Kaggle dataset slug of an earlier adapter (e.g. prosper-adapter-2bv2) to keep training instead of starting a new LoRA; the dataset needs adapter_config.json")
     ap.add_argument("--grad-accum", type=int)
     ap.add_argument("--time-budget-h", type=float, default=10.5, help="Kaggle sessions end near 12 h; the notebook stops itself earlier")
     ap.add_argument("--poll", type=int, default=90)
