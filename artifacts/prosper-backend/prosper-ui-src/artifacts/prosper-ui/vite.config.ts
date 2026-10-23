@@ -18,7 +18,9 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-const basePath = process.env.BASE_PATH;
+// Git Bash on Windows rewrites a lone "/" argument into "C:/Program Files/Git/"; a base like that is never a URL path.
+const rawBase = process.env.BASE_PATH;
+const basePath = rawBase && /^[A-Za-z]:|Program Files/.test(rawBase) ? "/" : rawBase;
 
 if (!basePath) {
   throw new Error(

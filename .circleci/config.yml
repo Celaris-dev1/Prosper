@@ -33,10 +33,11 @@ commands:
           name: Build the web interface
           shell: bash
           working_directory: artifacts/prosper-backend/prosper-ui-src/artifacts/prosper-ui
-          environment: { PORT: "5173", BASE_PATH: "/" }
+          environment: { PORT: "5173", BASE_PATH: "/", MSYS_NO_PATHCONV: "1" }
           command: |
             npx -y pnpm@9 install --frozen-lockfile=false
             npx -y pnpm@9 run build
+            if grep -q "Program Files" dist/public/index.html 2>/dev/null || grep -rq "Program Files" dist/index.html 2>/dev/null; then echo "web asset paths are wrong"; exit 1; fi
       - run:
           name: Python packages and the compiler
           shell: bash
