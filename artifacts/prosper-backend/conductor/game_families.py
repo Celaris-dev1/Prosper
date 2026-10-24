@@ -142,6 +142,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "stack_3d": ("One-button tower stacker: drop sliding slabs, overhangs are cut off, stack as high as you can",
                  ["stack", "stacker", "stacking", "tower stack", "stack the blocks", "one button", "one-tap", "one tap", "hyper casual",
                   "hypercasual", "tap to drop", "tower builder", "build a tower", "stack tower"]),
+    "puzzle_3d": ("Grid push-puzzle (Sokoban): push crates onto plates in hand-built vaults, undo, hints from a solver",
+                  ["sokoban", "push puzzle", "push-puzzle", "crate puzzle", "box pushing", "push boxes", "push the crates", "push crates",
+                   "block pushing", "logic puzzle", "grid puzzle", "puzzle game", "3d puzzle", "boxes onto"]),
 }
 
 
