@@ -178,6 +178,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "pinball_3d": ("Pinball machine: flippers, plunger skill shot, pop bumpers, slingshots, drop targets, lanes, multipliers and jackpot, with real ball physics",
                    ["pinball", "pinball machine", "pinball table", "flipper", "flippers", "pop bumper", "bumpers", "plunger", "tilt",
                     "arcade pinball", "silverball", "multiball", "jackpot"]),
+    "tennis_3d": ("Tennis: a singles match on grass, clay or hard court with real ball flight, timed swings, serves, deuce, sets and tiebreaks against a bot",
+                  ["tennis", "tennis match", "wimbledon", "grand slam", "racket", "racquet", "serve and volley", "centre court", "center court",
+                   "us open", "roland garros", "deuce", "tiebreak", "forehand", "backhand", "ace"]),
 }
 
 
