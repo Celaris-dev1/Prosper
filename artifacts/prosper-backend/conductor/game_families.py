@@ -166,6 +166,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "basketball_3d": ("Basketball shooting: jump shots with a release meter at a real hoop, three-point contest against the clock",
                       ["basketball", "hoops", "hoop", "three-point", "three point", "3-point", "free throw", "free throws", "jump shot",
                        "slam dunk", "dunk", "nba", "shootout", "shooting contest", "money ball", "streetball"]),
+    "penalty_3d": ("Football penalty shootout: aim, bend and power a spot kick past the keeper, then dive to save, five each then sudden death",
+                   ["penalty", "penalties", "penalty kick", "penalty shootout", "spot kick", "spot kicks", "soccer", "football", "goalkeeper",
+                    "goalie", "keeper", "free kick", "world cup", "striker", "save penalties"]),
 }
 
 
