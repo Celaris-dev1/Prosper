@@ -130,6 +130,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "runner_3d": ("Endless lane runner: switch lanes, jump and slide past obstacles at rising speed",
                   ["endless runner", "infinite runner", "lane runner", "runner", "subway surfers", "temple run", "dodge traffic",
                    "endless run", "auto runner", "auto-runner"]),
+    "naval_3d": ("Age-of-sail naval battle: trim sail, steer, and fire broadsides at enemy ships and forts in waves",
+                 ["naval", "pirate ship", "pirate", "pirates", "sea battle", "naval battle", "broadside", "cannons", "galleon",
+                  "sailing ship", "warship", "battleship", "ship battle", "high seas", "frigate", "buccaneer", "sea of thieves"]),
 }
 
 
