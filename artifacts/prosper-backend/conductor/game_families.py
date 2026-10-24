@@ -184,6 +184,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "railshooter_3d": ("On-rails space shooter: steer a fighter through squadrons and asteroid fields, lasers, lock-on missiles, barrel rolls, a mothership boss",
                        ["rail shooter", "on-rails", "on rails", "star fox", "starfox", "space shooter", "space combat", "dogfight", "fighter jet",
                         "starfighter", "barrel roll", "shoot em up", "shmup", "space battle", "asteroid field", "mothership"]),
+    "airhockey_3d": ("Air hockey: a neon arcade table with real puck physics, rails and bank shots, a mallet you drag, first to seven against a bot",
+                     ["air hockey", "air-hockey", "airhockey", "puck", "mallet", "hockey table", "neon table", "table hockey",
+                      "arcade hockey", "glide hockey", "slot the puck", "bank shot"]),
 }
 
 
