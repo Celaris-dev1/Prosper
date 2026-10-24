@@ -127,6 +127,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
                      "tower defence", "strategy", "colony", "base defense", "empire", "trade"]),
     "minigolf_3d": ("Mini golf / putting: aim, charge, putt through obstacle holes for par",
                     ["mini golf", "minigolf", "mini-golf", "putt", "putting", "golf", "putt putt", "crazy golf"]),
+    "runner_3d": ("Endless lane runner: switch lanes, jump and slide past obstacles at rising speed",
+                  ["endless runner", "infinite runner", "lane runner", "runner", "subway surfers", "temple run", "dodge traffic",
+                   "endless run", "auto runner", "auto-runner"]),
 }
 
 
