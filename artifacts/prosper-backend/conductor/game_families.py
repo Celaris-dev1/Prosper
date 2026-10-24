@@ -136,6 +136,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "marble_3d": ("Marble tilt game: tilt the world to roll a ball through sky courses to the goal",
                   ["marble", "monkey ball", "super monkey ball", "tilt maze", "tilt the world", "rolling ball", "roll the ball", "ball roll",
                    "marble madness", "labyrinth", "balance ball", "ball maze", "rolling sky", "hamster ball"]),
+    "cooking_3d": ("Kitchen rush: chop, cook, plate and serve orders against the clock",
+                   ["cooking", "cook", "kitchen", "chef", "restaurant", "overcooked", "recipe", "recipes", "burger shop", "diner",
+                    "food truck", "serve orders", "cooking mama", "bakery", "cafe", "café"]),
 }
 
 
