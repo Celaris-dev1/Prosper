@@ -139,6 +139,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "cooking_3d": ("Kitchen rush: chop, cook, plate and serve orders against the clock",
                    ["cooking", "cook", "kitchen", "chef", "restaurant", "overcooked", "recipe", "recipes", "burger shop", "diner",
                     "food truck", "serve orders", "cooking mama", "bakery", "cafe", "café"]),
+    "stack_3d": ("One-button tower stacker: drop sliding slabs, overhangs are cut off, stack as high as you can",
+                 ["stack", "stacker", "stacking", "tower stack", "stack the blocks", "one button", "one-tap", "one tap", "hyper casual",
+                  "hypercasual", "tap to drop", "tower builder", "build a tower", "stack tower"]),
 }
 
 
