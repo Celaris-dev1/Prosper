@@ -148,6 +148,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "bowling_3d": ("Ten-pin bowling: aim, spin and power, simulated pin action, full ten-frame scoring, optional bot rival",
                    ["bowling", "ten pin", "ten-pin", "tenpin", "bowling alley", "bowling lane", "skittles", "bowl a strike", "strikes and spares",
                     "knock down pins", "knock down the pins"]),
+    "flight_3d": ("Arcade flying: bank and dive a plane through ring courses over islands, medal times, boost rings",
+                  ["flight", "flying", "fly a plane", "airplane", "aeroplane", "plane game", "pilot", "stunt plane", "air race", "air racing",
+                   "fly through rings", "through the rings", "ring course", "flight sim", "biplane", "seaplane", "glider"]),
 }
 
 
