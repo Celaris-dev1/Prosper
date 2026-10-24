@@ -169,6 +169,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "penalty_3d": ("Football penalty shootout: aim, bend and power a spot kick past the keeper, then dive to save, five each then sudden death",
                    ["penalty", "penalties", "penalty kick", "penalty shootout", "spot kick", "spot kicks", "soccer", "football", "goalkeeper",
                     "goalie", "keeper", "free kick", "world cup", "striker", "save penalties"]),
+    "darts_3d": ("Darts in a pub: aim with hand sway, draw and release on a power meter, 501 double-out legs against a rival",
+                 ["darts", "dart", "dartboard", "dart board", "bullseye", "bull's eye", "501", "301", "double out", "checkout", "oche",
+                  "pub game", "treble 20", "one hundred and eighty"]),
 }
 
 
