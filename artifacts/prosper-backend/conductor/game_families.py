@@ -154,6 +154,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "billiards_3d": ("Eight-ball pool: aim, spin and power on a simulated table, full eight-ball rules, bot or friend",
                      ["pool", "billiards", "billiard", "8 ball", "8-ball", "eight ball", "eight-ball", "9 ball", "snooker", "cue sports",
                       "cue ball", "pool table", "pool hall", "shoot pool"]),
+    "fishing_3d": ("Fishing: cast from a dock, read the bobber, strike on the bite and fight fish with line tension over a day",
+                   ["fishing", "fish", "angler", "angling", "fisherman", "fishing rod", "rod and reel", "cast a line", "bobber", "lure",
+                    "bait", "catch fish", "lake", "bass fishing", "fly fishing", "reel in"]),
 }
 
 
