@@ -133,6 +133,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "naval_3d": ("Age-of-sail naval battle: trim sail, steer, and fire broadsides at enemy ships and forts in waves",
                  ["naval", "pirate ship", "pirate", "pirates", "sea battle", "naval battle", "broadside", "cannons", "galleon",
                   "sailing ship", "warship", "battleship", "ship battle", "high seas", "frigate", "buccaneer", "sea of thieves"]),
+    "marble_3d": ("Marble tilt game: tilt the world to roll a ball through sky courses to the goal",
+                  ["marble", "monkey ball", "super monkey ball", "tilt maze", "tilt the world", "rolling ball", "roll the ball", "ball roll",
+                   "marble madness", "labyrinth", "balance ball", "ball maze", "rolling sky", "hamster ball"]),
 }
 
 
