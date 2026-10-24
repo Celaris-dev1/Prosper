@@ -160,6 +160,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "archery_3d": ("Target archery: draw, steady and loose arrows with drop and wind at ringed faces, set match or tour",
                    ["archery", "archer", "bow and arrow", "bow and arrows", "longbow", "recurve", "compound bow", "arrows", "bullseye",
                     "target practice", "olympic archery", "crossbow", "shoot arrows", "robin hood"]),
+    "ski_3d": ("Alpine ski racing: carve through slalom gates down a mountain, tuck, brake and jump against the clock",
+               ["ski", "skiing", "skier", "slalom", "giant slalom", "downhill", "snowboard", "snowboarding", "ski race", "ski racing",
+                "alpine", "slope", "mountain run", "powder", "snow race", "winter sports", "snowboard race", "down a mountain"]),
 }
 
 
