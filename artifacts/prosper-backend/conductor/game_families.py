@@ -181,6 +181,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "tennis_3d": ("Tennis: a singles match on grass, clay or hard court with real ball flight, timed swings, serves, deuce, sets and tiebreaks against a bot",
                   ["tennis", "tennis match", "wimbledon", "grand slam", "racket", "racquet", "serve and volley", "centre court", "center court",
                    "us open", "roland garros", "deuce", "tiebreak", "forehand", "backhand", "ace"]),
+    "railshooter_3d": ("On-rails space shooter: steer a fighter through squadrons and asteroid fields, lasers, lock-on missiles, barrel rolls, a mothership boss",
+                       ["rail shooter", "on-rails", "on rails", "star fox", "starfox", "space shooter", "space combat", "dogfight", "fighter jet",
+                        "starfighter", "barrel roll", "shoot em up", "shmup", "space battle", "asteroid field", "mothership"]),
 }
 
 
