@@ -145,6 +145,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "puzzle_3d": ("Grid push-puzzle (Sokoban): push crates onto plates in hand-built vaults, undo, hints from a solver",
                   ["sokoban", "push puzzle", "push-puzzle", "crate puzzle", "box pushing", "push boxes", "push the crates", "push crates",
                    "block pushing", "logic puzzle", "grid puzzle", "puzzle game", "3d puzzle", "boxes onto"]),
+    "bowling_3d": ("Ten-pin bowling: aim, spin and power, simulated pin action, full ten-frame scoring, optional bot rival",
+                   ["bowling", "ten pin", "ten-pin", "tenpin", "bowling alley", "bowling lane", "skittles", "bowl a strike", "strikes and spares",
+                    "knock down pins", "knock down the pins"]),
 }
 
 
