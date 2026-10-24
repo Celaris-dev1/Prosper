@@ -187,6 +187,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "airhockey_3d": ("Air hockey: a neon arcade table with real puck physics, rails and bank shots, a mallet you drag, first to seven against a bot",
                      ["air hockey", "air-hockey", "airhockey", "puck", "mallet", "hockey table", "neon table", "table hockey",
                       "arcade hockey", "glide hockey", "slot the puck", "bank shot"]),
+    "curling_3d": ("Curling: deliver granite stones down the ice with weight and turn, sweep them home, hog line, free guard zone, hammer and ends against a bot team",
+                   ["curling", "curling stone", "curling stones", "stones on ice", "stone on ice", "sweep the ice", "sweeping the ice", "curling broom",
+                    "hog line", "free guard zone", "bonspiel", "draw to the button", "into the house"]),
 }
 
 
