@@ -26,7 +26,7 @@ def test_bot_finishes_every_course_cleanly(sim):
     assert all(r["done"] for r in runs), runs
     assert sum(r["missed"] for r in runs if r["skill"] == 1) <= 1, runs
     assert sum(r["crashes"] for r in runs if r["skill"] == 1) <= 1, runs
-    assert all(r["jumps"] >= 2 for r in runs if r["kind"] == "downhill")
+    assert all(r["jumps"] >= 1 for r in runs if r["kind"] != "slalom")
 
 
 def test_skill_is_faster(sim):

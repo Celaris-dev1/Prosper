@@ -25,7 +25,7 @@ export class Course {
     this.gates = []; const g0 = 50;
     for (let i = 0; i < D.gates; i++) { const gd = g0 + i * ((D.len - 90) / D.gates) + (r() - 0.5) * D.gap * 0.15, side = i % 2 ? 1 : -1; this.gates.push({ d: gd, x: this.cx(gd) + side * D.sway * (0.6 + r() * 0.5), w: D.width, color: i % 2 ? 'blue' : 'red' }); }
     // kickers on straight stretches between gates
-    this.kickers = []; for (let k = 0; k < D.jumps; k++) { const i = Math.floor((k + 0.6) * D.gates / (D.jumps + 0.4)); const a = this.gates[i], b = this.gates[i + 1] || { d: a.d + 60 }; const kd = a.d + (b.d - a.d) * 0.28; this.kickers.push({ d: kd, x: this.cx(kd), len: 9, h: 1.6, w: 14 }); }
+    this.kickers = []; for (let k = 0; k < D.jumps; k++) { const i = Math.floor((k + 0.6) * D.gates / (D.jumps + 0.4)); const a = this.gates[i], b = this.gates[i + 1] || { d: a.d + 60, x: a.x }; const kd = a.d + (b.d - a.d) * 0.3; this.kickers.push({ d: kd, x: a.x + (b.x - a.x) * 0.3, len: 9, h: 1.6, w: 16 }); }
     // trees and rocks beside the piste, a few islands inside on wide courses
     this.trees = []; for (let i = 0; i < 900; i++) { const td = r() * (D.len + 80) - 20, side = r() < 0.5 ? -1 : 1, off = D.piste / 2 + 2 + Math.pow(r(), 1.5) * 70; this.trees.push({ x: this.cx(td) + side * off, d: td, r: 0.7 + r() * 0.5, s: 0.7 + r() * 0.9 }); }
     this._e = []; for (let i = 0; i <= Math.ceil((D.len + 300) / 2); i++) this._e.push(0);
