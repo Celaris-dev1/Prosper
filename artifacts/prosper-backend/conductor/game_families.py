@@ -172,6 +172,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "darts_3d": ("Darts in a pub: aim with hand sway, draw and release on a power meter, 501 double-out legs against a rival",
                  ["darts", "dart", "dartboard", "dart board", "bullseye", "bull's eye", "501", "301", "double out", "checkout", "oche",
                   "pub game", "treble 20", "one hundred and eighty"]),
+    "rhythm_3d": ("Rhythm game: hit four lanes of notes in time with generated synthwave music, holds, combo and grade, on a neon highway",
+                  ["rhythm", "rhythm game", "beat", "to the beat", "notes", "hit the notes", "guitar hero", "dance dance", "ddr",
+                   "osu", "music game", "synthwave", "beat saber", "taiko", "song", "combo meter"]),
 }
 
 
