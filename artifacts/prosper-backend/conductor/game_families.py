@@ -125,6 +125,8 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "strategy_3d": ("3D strategy and economy: RTS, city builder, tycoon, tower defense viewed in 3D",
                     ["rts", "real time strategy", "real-time strategy", "city builder", "tycoon", "tower defense",
                      "tower defence", "strategy", "colony", "base defense", "empire", "trade"]),
+    "minigolf_3d": ("Mini golf / putting: aim, charge, putt through obstacle holes for par",
+                    ["mini golf", "minigolf", "mini-golf", "putt", "putting", "golf", "putt putt", "crazy golf"]),
 }
 
 
