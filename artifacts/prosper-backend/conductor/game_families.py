@@ -151,6 +151,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "flight_3d": ("Arcade flying: bank and dive a plane through ring courses over islands, medal times, boost rings",
                   ["flight", "flying", "fly a plane", "airplane", "aeroplane", "plane game", "pilot", "stunt plane", "air race", "air racing",
                    "fly through rings", "through the rings", "ring course", "flight sim", "biplane", "seaplane", "glider"]),
+    "billiards_3d": ("Eight-ball pool: aim, spin and power on a simulated table, full eight-ball rules, bot or friend",
+                     ["pool", "billiards", "billiard", "8 ball", "8-ball", "eight ball", "eight-ball", "9 ball", "snooker", "cue sports",
+                      "cue ball", "pool table", "pool hall", "shoot pool"]),
 }
 
 
