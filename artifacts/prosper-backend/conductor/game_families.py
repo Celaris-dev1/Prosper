@@ -163,6 +163,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "ski_3d": ("Alpine ski racing: carve through slalom gates down a mountain, tuck, brake and jump against the clock",
                ["ski", "skiing", "skier", "slalom", "giant slalom", "downhill", "snowboard", "snowboarding", "ski race", "ski racing",
                 "alpine", "slope", "mountain run", "powder", "snow race", "winter sports", "snowboard race", "down a mountain"]),
+    "basketball_3d": ("Basketball shooting: jump shots with a release meter at a real hoop, three-point contest against the clock",
+                      ["basketball", "hoops", "hoop", "three-point", "three point", "3-point", "free throw", "free throws", "jump shot",
+                       "slam dunk", "dunk", "nba", "shootout", "shooting contest", "money ball", "streetball"]),
 }
 
 
