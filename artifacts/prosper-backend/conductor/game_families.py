@@ -175,6 +175,9 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "rhythm_3d": ("Rhythm game: hit four lanes of notes in time with generated synthwave music, holds, combo and grade, on a neon highway",
                   ["rhythm", "rhythm game", "beat", "to the beat", "notes", "hit the notes", "guitar hero", "dance dance", "ddr",
                    "osu", "music game", "synthwave", "beat saber", "taiko", "song", "combo meter"]),
+    "pinball_3d": ("Pinball machine: flippers, plunger skill shot, pop bumpers, slingshots, drop targets, lanes, multipliers and jackpot, with real ball physics",
+                   ["pinball", "pinball machine", "pinball table", "flipper", "flippers", "pop bumper", "bumpers", "plunger", "tilt",
+                    "arcade pinball", "silverball", "multiball", "jackpot"]),
 }
 
 
