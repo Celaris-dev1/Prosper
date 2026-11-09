@@ -101,13 +101,25 @@ function scenery(scene, box, L, name) {
     : kind === 'crystal' ? [[new THREE.OctahedronGeometry(1, 0), near, 1]]
     : [[new THREE.CylinderGeometry(0.12, 0.18, 1, 5), 0x5a3f2a, 0.5], [new THREE.ConeGeometry(0.7, kind === 'pine' ? 2.2 : 1.6, 6), near, kind === 'pine' ? 1.6 : 1.3]];
   const n = Math.min(260, Math.round(r * 3));
-  const ms = parts.map(([g, col]) => {
+  const halfX0 = (box.max.x - box.min.x) / 2, halfZ0 = (box.max.z - box.min.z) / 2;
+  const PM = globalThis.ProsperModels, own = PM && PM.scenery && name !== 'space' ? PM.scenery() : [];
+  if (own.length) {
+    // the build's own scenery models (conductor/model_shop): the first one named is the main mass (a tree), the rest are sprinkled in
+    const lists = own.map(() => []);
+    for (let i = 0; i < n; i++) {
+      const a = rnd() * Math.PI * 2, k = 1.08 + rnd() * 0.55, which = rnd() < 0.62 || own.length === 1 ? 0 : 1 + Math.floor(rnd() * (own.length - 1));
+      lists[which].push({ x: c.x + Math.cos(a) * (halfX0 + 2) * k, y, z: c.z + Math.sin(a) * (halfZ0 + 2) * k, ry: rnd() * 6.28, s: 0.75 + rnd() * 0.6 });
+    }
+    own.forEach((nm, j) => { if (!lists[j].length) return; try { const g = PM.scatter(nm, lists[j]); g.traverse((o) => { o.userData.look = true; }); group.add(g); } catch (e) { /* keep going */ } });
+    report.added.push('own-scenery');
+  }
+  const ms = own.length ? [] : parts.map(([g, col]) => {
     const mat = flat(col); if (kind === 'crystal') { mat.emissive = new THREE.Color(col); mat.emissiveIntensity = 0.6; }
     const im = new THREE.InstancedMesh(g, mat, n); im.castShadow = true; im.receiveShadow = true; im.userData.look = true; group.add(im); return im;
   });
   const dm = new THREE.Object3D();
   const halfX = (box.max.x - box.min.x) / 2, halfZ = (box.max.z - box.min.z) / 2;
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < (own.length ? 0 : n); i++) {
     const a = rnd() * Math.PI * 2, k = 1.08 + rnd() * 0.5;
     const x = c.x + Math.cos(a) * (halfX + 2) * k, z = c.z + Math.sin(a) * (halfZ + 2) * k;
     const sc = (0.6 + rnd() * 0.9) * Math.max(1.5, r / 12);
@@ -118,7 +130,9 @@ function scenery(scene, box, L, name) {
     });
   }
   // horizon hills: a ring of big flat-shaded cones in the far colour, fading into the fog
-  const hills = 22, hg = new THREE.ConeGeometry(1, 1, 5), hm = flat(far);
+  // the far colour pulled most of the way to the horizon colour: distant hills read as haze, not as a dark saw-tooth against a bright sky
+  const hazy = new THREE.Color(far).lerp(new THREE.Color(L.horizon !== undefined ? L.horizon : far), 0.6);
+  const hills = 22, hg = new THREE.ConeGeometry(1, 1, 5), hm = flat(hazy);
   const hi = new THREE.InstancedMesh(hg, hm, hills); hi.userData.look = true;
   for (let i = 0; i < hills; i++) {
     const a = (i / hills) * Math.PI * 2 + rnd() * 0.2, d = r * (2.4 + rnd() * 0.8), h = r * (0.25 + rnd() * 0.35);
@@ -150,6 +164,74 @@ function skyDome(top, horizon, radius) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(radius, 24, 16), mat);
   m.name = 'prosper_sky'; m.renderOrder = -1; m.frustumCulled = false; m.userData.look = true;
   return m;
+}
+
+// Small things on the ground inside the play area: tufts, pebbles and flowers on grass, pebbles on sand, mounds on snow.
+// "Nothing inside the world's bounds" kept scenery out of the way of the game, and left the middle of every world a bare
+// plane. These are a few centimetres high, cast no ray hits and have no body, so they change the picture and nothing else.
+// Only natural ground gets them (by its colour): an arena floor, a road or a deck stays clean. A spot is used only when
+// the first thing under it is that ground, so nothing grows through a path, a building or a platform laid on top.
+function groundKind(mesh) {
+  const m = mesh.material, c = new THREE.Color();
+  const col = mesh.geometry && mesh.geometry.attributes && mesh.geometry.attributes.color;
+  if (m.vertexColors && col) { let r = 0, g = 0, b = 0; const n = col.count, st = Math.max(1, Math.floor(n / 200)); let k = 0; for (let i = 0; i < n; i += st) { r += col.getX(i); g += col.getY(i); b += col.getZ(i); k++; } c.setRGB(r / k, g / k, b / k); }
+  else if (m.color) c.copy(m.color); else return null;
+  const h = {}; c.getHSL(h); const deg = h.h * 360;
+  if (h.l > 0.82 && h.s < 0.25) return ['snow', c];
+  if (deg >= 65 && deg <= 170 && h.s > 0.12 && h.l > 0.08 && h.l < 0.75) return ['grass', c];
+  if (deg >= 18 && deg <= 58 && h.s > 0.15 && h.l > 0.4) return ['sand', c];
+  return null;
+}
+function clutter(scene, name) {
+  if (window.__prosperClutter === false || name === 'space' || name === 'neon') return;
+  const grounds = [], b = new THREE.Box3(), s = new THREE.Vector3();
+  scene.traverse((o) => {
+    if (!o.isMesh || o.userData.look || o.userData.body || o.isInstancedMesh) return;
+    const m = o.material; if (!m || Array.isArray(m) || m.transparent) return;
+    b.setFromObject(o).getSize(s);
+    if (Math.max(s.x, s.z) < 16 || s.y > Math.max(s.x, s.z) * 0.08) return;
+    const k = groundKind(o); if (k) grounds.push([o, b.clone(), k]);
+  });
+  if (!grounds.length) return;
+  grounds.sort((a, c2) => (c2[1].max.x - c2[1].min.x) * (c2[1].max.z - c2[1].min.z) - (a[1].max.x - a[1].min.x) * (a[1].max.z - a[1].min.z));
+  const [ground, gb, [kind, base]] = grounds[0];
+  let seed = 4721; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const w = gb.max.x - gb.min.x, d = gb.max.z - gb.min.z, area = w * d;
+  const want = Math.min(900, Math.max(120, Math.round(area / 9)));
+  const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3(), spots = [];
+  for (let i = 0, tries = 0; spots.length < want && tries < want * 3; tries++) {
+    from.set(gb.min.x + rnd() * w, gb.max.y + 60, gb.min.z + rnd() * d); ray.set(from, down);
+    const hit = ray.intersectObjects(scene.children, true).find((h) => h.object.visible && !h.object.userData.look && !h.object.isPoints && !h.object.isLine && !h.object.isSprite);
+    if (hit && hit.object === ground) spots.push([hit.point.x, hit.point.y, hit.point.z]);
+  }
+  if (spots.length < 20) return;
+  const group = new THREE.Group(); group.name = 'prosper_clutter'; group.userData.look = true;
+  const shade = (dh, ds, dl) => new THREE.MeshStandardMaterial({ color: base.clone().offsetHSL(dh, ds, dl), flatShading: true, roughness: 1 });
+  const kinds = kind === 'grass' ? [
+    [new THREE.ConeGeometry(0.09, 0.42, 4), shade(0.01, 0.08, 0.06), 0.5, [0.7, 1.6]], [new THREE.ConeGeometry(0.07, 0.3, 4), shade(-0.02, 0.04, -0.07), 0.2, [0.7, 1.5]],
+    [new THREE.DodecahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: 0x8b8f96, flatShading: true, roughness: 1 }), 0.12, [0.5, 1.8]],
+    [new THREE.SphereGeometry(0.07, 5, 4), new THREE.MeshStandardMaterial({ color: 0xfff4d6, flatShading: true, roughness: 0.9 }), 0.1, [0.8, 1.3]],
+    [new THREE.SphereGeometry(0.07, 5, 4), new THREE.MeshStandardMaterial({ color: 0xffc94d, flatShading: true, roughness: 0.9 }), 0.08, [0.8, 1.3]],
+  ] : kind === 'sand' ? [
+    [new THREE.DodecahedronGeometry(0.16, 0), shade(0, -0.1, -0.2), 0.55, [0.4, 2.0]], [new THREE.ConeGeometry(0.08, 0.3, 4), new THREE.MeshStandardMaterial({ color: 0x9a8a4a, flatShading: true, roughness: 1 }), 0.45, [0.7, 1.5]],
+  ] : [
+    [new THREE.SphereGeometry(0.35, 6, 4), shade(0, 0, -0.04), 0.6, [0.5, 1.8]], [new THREE.DodecahedronGeometry(0.14, 0), new THREE.MeshStandardMaterial({ color: 0x7c8794, flatShading: true, roughness: 1 }), 0.4, [0.5, 1.6]],
+  ];
+  const dm = new THREE.Object3D(); let at = 0;
+  kinds.forEach(([geo, mat, share, [s0, s1]], j) => {
+    const n = j === kinds.length - 1 ? spots.length - at : Math.min(spots.length - at, Math.round(spots.length * share));
+    if (n <= 0) return;
+    const im = new THREE.InstancedMesh(geo, mat, n); im.userData.look = true; im.receiveShadow = true; im.raycast = () => {};
+    const tall = geo.type === 'ConeGeometry', flat = geo.type === 'SphereGeometry' && kind === 'snow';
+    for (let i = 0; i < n; i++) {
+      const [x, y, z] = spots[at + i], sc = s0 + rnd() * (s1 - s0);
+      dm.position.set(x, y + (tall ? geo.parameters.height * sc * 0.5 : flat ? 0 : geo.type === 'SphereGeometry' ? 0.22 : 0.04), z);
+      dm.rotation.set(tall ? (rnd() - 0.5) * 0.3 : rnd() * 3, rnd() * 6.28, tall ? (rnd() - 0.5) * 0.3 : 0);
+      dm.scale.set(sc, flat ? sc * 0.35 : sc, sc); dm.updateMatrix(); im.setMatrixAt(i, dm.matrix);
+    }
+    at += n; group.add(im);
+  });
+  scene.add(group); report.added.push('clutter:' + kind + ':' + spots.length);
 }
 
 function dress(renderer, scene, camera) {
@@ -192,6 +274,7 @@ function dress(renderer, scene, camera) {
   }
   groundDetail(scene);
   if (!scene.getObjectByName('prosper_scenery') && window.__prosperScenery !== false) scenery(scene, box, L, name);
+  if (!scene.getObjectByName('prosper_clutter')) { try { clutter(scene, name); } catch (e) { /* the picture, never the game */ } }
 }
 
 function shadowPass(scene) {

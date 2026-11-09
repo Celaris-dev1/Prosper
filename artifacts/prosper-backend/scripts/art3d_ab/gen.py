@@ -1,4 +1,5 @@
-"""A/B/C of how a three.js game is asked for: A the contract with the old look line, B the contract with the art card, C the runtime starter.
+"""A/B/C of how a three.js game is asked for: A the contract with the old look line, B the contract with the art card, C the runtime starter,
+D the art card plus the model shop (palette and ready-made models; the look boost and ground clutter are applied when staged).
 
     RIVER_KEYS=... python scripts/art3d_ab/gen.py deepseek-ai/DeepSeek-V4.1-Flash,zai-org/GLM-5.3-Flash A,B,C
     python scripts/art3d_ab/stage.py && node scripts/art3d_ab/capture.cjs /tmp/art3d_ab/runs/<run>
@@ -23,13 +24,20 @@ os.environ["PROSPER_ART_CARD"] = "0"; old_line = look3d.art_card(); os.environ.p
 import ast
 _b = (X.parents[1] / "conductor/builder.py").read_text()
 _i = _b.index('"\\n\\nTHREE.JS 3D CONTRACT'); _j = _b.index("\n        )\n", _i)
-_contract = lambda look: ast.literal_eval("(" + _b[_i:_j].replace("+ _look3d_art_card() +", repr(look)) + ")").strip() + "\n"
+_contract = lambda look: ast.literal_eval("(" + _b[_i:_j].replace("+ _look3d_art_card() + _model_shop_contract(workspace_root, project_id) +", repr(look)) + ")").strip() + "\n"
+# arm D: the art card plus the model shop's palette and ready-made models (made once per brief under OUT/shop/<PRE>)
+from conductor import model_shop
+SHOP = OUT / "shop" / (PRE or "b1")
+def _shop_contract():
+    man = model_shop.run(brief, SHOP)
+    return model_shop.contract(SHOP).replace("(window as any).ProsperModels.make('name')` (plain JS: `window.ProsperModels.make('name')`)", "window.ProsperModels.make('name')`") if man else ""
 RAW = ("You are a senior three.js game programmer. Write the whole game as ONE ES module, main.js, loaded by a page that has "
        "an import map for 'three' and 'three/addons/'. No other files, no external URLs, no assets to download: build everything in code. "
        "Reply with the complete file in one ```js code block and nothing else. Do not leave TODOs or stubs.\n\n")
 ARMS = {
   "A": RAW + _contract(old_line),
   "B": RAW + _contract(art),
+  "D": (lambda: RAW + _contract(art + _shop_contract())) if "D" in (sys.argv[2] if len(sys.argv) > 2 else "") else None,
   "C": ("You are a senior three.js game programmer. Write ONE ES module, main.js, on top of the Prosper 3D runtime described below. "
         "No other files, no external URLs. Reply with the complete file in one ```js code block and nothing else. Do not leave TODOs or stubs.\n\n" + card),
 }
@@ -53,7 +61,8 @@ def job(model, arm):
     tag = re.sub(r"[^a-z0-9]+", "-", model.split("/")[-1].lower()).strip("-")
     out = OUT / "runs" / f"{PRE}{tag}__{arm}"; out.mkdir(parents=True, exist_ok=True)
     if (out / "main.js").exists(): return f"{out.name}: cached"
-    txt, usage, secs = call(model, ARMS[arm], "Build this game:\n\n" + brief)
+    system = ARMS[arm]() if callable(ARMS[arm]) else ARMS[arm]
+    txt, usage, secs = call(model, system, "Build this game:\n\n" + brief)
     if txt is None: (out / "error.txt").write_text(json.dumps(usage)); return f"{out.name}: FAILED {usage}"
     (out / "raw.txt").write_text(txt)
     m = re.findall(r"```(?:js|javascript)?\n(.*?)```", txt, re.S)

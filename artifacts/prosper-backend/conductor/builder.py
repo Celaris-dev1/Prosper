@@ -173,6 +173,17 @@ truncated and discarded."""
 
 
 
+def _model_shop_contract(workspace_root, project_id) -> str:
+    """The palette and the ready-made models of this build (conductor/model_shop), or nothing."""
+    if not workspace_root or not project_id:
+        return ""
+    try:
+        from conductor import model_shop
+        return model_shop.contract(Path(workspace_root) / "projects" / project_id)
+    except Exception:
+        return ""
+
+
 def _look3d_art_card() -> str:
     """The art-direction part of the three.js contract (conductor/look3d/art_card.md)."""
     from conductor.look3d import art_card
@@ -1413,7 +1424,7 @@ def build_prompt(
             "of the page to start it, then holds W, D, Space and the arrow keys and requires a body or the camera "
             "to move. Real keyboard input (keydown/keyup by `event.code`), no pointer lock required.\n"
             "- Publish your own numbers with `window.__prosperState = { score, wave, health }`.\n"
-            + _look3d_art_card() +
+            + _look3d_art_card() + _model_shop_contract(workspace_root, project_id) +
             "- DOM overlays (HUD, menu, game over) style themselves inline: position, colour, font, background. The page "
             "has no stylesheet of yours. Show ONE HUD and ONE game-over screen: when two units draw the same thing, "
             "create one and leave the other out. A screen that is not showing is `display: none`; never leave a "

@@ -353,6 +353,21 @@ class ConductorService:
         from core.llm import CURRENT_BUILD
         CURRENT_BUILD.set(plan.spec.id)      # every LLM call this build makes (and the tasks it spawns) is tagged with it in the usage log
         registry = ContractRegistry(self.workspace / "projects" / plan.spec.id / "contracts")
+        # three.js builds the model writes: the hero objects are modelled first, each by a call of its own that is shown its
+        # render and may fix it (conductor/model_shop). The units are then told what exists. Best effort; a miss changes nothing.
+        try:
+            from conductor import model_shop
+            if model_shop.enabled() and any("three" in (u.platform or "").lower() for u in plan.units):
+                _brief = f"{plan.spec.title}. {plan.spec.description}"
+                _man = await asyncio.to_thread(model_shop.run, _brief, self.workspace / "projects" / plan.spec.id)
+                if _man:
+                    _names = [m["name"] for m in _man.get("models") or []]
+                    print(f"[conductor] model shop: {len(_names)} model(s) for {plan.spec.id}: {', '.join(_names)}")
+                    self.store.append_event(BuildEvent(project_id=plan.spec.id, unit_id=None, kind="models.made", payload={
+                        "models": [{k: m.get(k) for k in ("name", "role", "score", "revised", "meshes")} for m in _man.get("models") or []],
+                        "palette": _man.get("palette")}))
+        except Exception as _ms_e:
+            print(f"[conductor] model shop skipped: {_ms_e}")
         builder = UnitBuilder(client=self.client)
         gate = Gate(interactive=False)
         queue = BuildQueue(
@@ -2344,6 +2359,12 @@ class ConductorService:
                     print(f"[conductor] look3d: template lighting added ({pid})")
             except Exception as e:
                 print(f"[conductor] look3d skipped: {e}")
+            try:
+                from conductor import model_shop
+                if model_shop.inject(Path(units_dir)):
+                    print(f"[conductor] model shop: models loaded into the page ({pid})")
+            except Exception as e:
+                print(f"[conductor] model shop inject skipped: {e}")
 
     def _ensure_browser_entrypoint_impl(self, pid: str, units_dir, platform: str) -> None:
         """Synthesize (or repair) a browser-native boot entrypoint for Phaser/JS

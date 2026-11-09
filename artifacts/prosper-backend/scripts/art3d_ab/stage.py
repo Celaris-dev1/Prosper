@@ -20,5 +20,12 @@ def stage(run: Path):
                    "three/examples/jsm/": "./prosper/three/addons/", "prosper/assets": "./prosper/prosper-assets.js"}
     (site / "index.html").write_text('<!doctype html><html><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>game</title>\n<script type="importmap">'
         + json.dumps({"imports": imports}) + '</script></head><body style="margin:0"><script type="module" src="./main.js"></script></body></html>')
+    if arm == "D" or (arm in "AB" and os.environ.get("ART3D_BOOST") == "1"):          # what the pipeline adds after the merge
+        sys.path.insert(0, str(B))
+        from conductor import look3d, model_shop
+        pre = run.name.split("deepseek")[0].split("glm")[0].split("kimi")[0].rstrip("-") if "__" in run.name else ""
+        look3d.inject(site, (B / "scripts/art3d_ab/prompts" / ("brief2.txt" if pre == "b2" else "brief.txt")).read_text())
+        if arm == "D":
+            model_shop.inject(site, X / "shop" / (pre or "b1"))
 for r in sorted((X / "runs").iterdir()):
     if (r / "main.js").exists() and (len(sys.argv) < 2 or sys.argv[1] in r.name): stage(r); print("staged", r.name)

@@ -17,7 +17,11 @@ _MAP_RE = re.compile(r'(<script type="importmap">)(.*?)(</script>)', re.S)
 
 # first match wins; order puts the specific settings ahead of the broad ones
 _WORDS = [
-    ("space", ("space", "galaxy", "asteroid", "orbit", "planet", "starship", "nebula", "cosmic")),
+    # not the bare word "space": "hold Space to chop" is a key, and it turned a forest game's sky black
+    ("space", ("outer space", "deep space", "in space", "into space", "through space", "space station", "space ship", "spaceship",
+               "spacecraft", "space trad", "space shoot", "space battle", "space combat", "space fight", "space rac", "space explor",
+               "space game", "space adventure", "space pirate", "space min", "space cargo", "galaxy", "asteroid", "orbit", "planet",
+               "starship", "nebula", "cosmic")),
     ("neon", ("neon", "cyber", "synthwave", "retrowave", "tron", "arcade city")),
     ("snow", ("snow", "ice", "frozen", "arctic", "winter", "glacier", "tundra")),
     ("desert", ("desert", "sand", "dune", "canyon", "mesa", "wasteland", "egypt")),
@@ -53,7 +57,8 @@ def art_card() -> str:
 def pick(brief: str) -> str:
     low = (brief or "").lower()
     for name, words in _WORDS:
-        if any(re.search(rf"\b{re.escape(w)}", low) for w in words):
+        # a short word must be the whole word ("war" is not "warm"; "caves" and "snowy" still count)
+        if any(re.search(rf"\b{re.escape(w)}" + (r"(?:s|y)?\b" if len(w) <= 4 else ""), low) for w in words):
             return name
     return "day"
 
