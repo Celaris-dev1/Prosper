@@ -6,8 +6,10 @@ difficulty, colours, time of day ...) are filled from the brief by one text-only
 schema, and the result goes through the same play gate as any other build. LLM-written units never reach the scene, so
 the build keeps the template's art direction, models and lighting.
 
-Off unless PROSPER_TEMPLATE_FIRST=1. Any miss (no matching seed, gate fails) returns None and the caller falls back to
-the normal decompose-and-build path.
+On by default for three.js: a 3D request that matches a gated three.js seed is built from it. 2D (Phaser) seeds are used
+only with PROSPER_TEMPLATE_FIRST=1, or when the user turned a template of their own on as a starting point.
+PROSPER_TEMPLATE_FIRST=0 turns the whole path off. Any miss (no matching seed, gate fails) returns None and the caller
+falls back to the normal decompose-and-build path.
 """
 from __future__ import annotations
 
@@ -23,10 +25,21 @@ from core.protected_assets import seeds_dir
 _SKIP = shutil.ignore_patterns("node_modules", "__pycache__", ".git")
 
 
+def _flag() -> str:
+    v = os.getenv("PROSPER_TEMPLATE_FIRST", "")
+    return v if v in ("0", "1") else ""
+
+
 def enabled() -> bool:
-    if os.getenv("PROSPER_TEMPLATE_FIRST", "") in ("0", "1"):
-        return os.getenv("PROSPER_TEMPLATE_FIRST") == "1"
-    return _has_user_start()
+    """Whether a template build is tried at all. Which engines it covers is decided per request by enabled_for."""
+    return _flag() != "0"
+
+
+def enabled_for(engine: Optional[str]) -> bool:
+    """three.js seeds are on unless switched off; Phaser seeds need the switch (or a user template, see _user_seed)."""
+    if _flag():
+        return _flag() == "1"
+    return engine == "threejs"
 
 
 def _has_user_start() -> bool:
@@ -45,6 +58,31 @@ def _engine(platform: str) -> Optional[str]:
     if "phaser" in p or p in ("", "js", "html5", "web"):
         return "phaser"
     return None
+
+
+def engine_for(platform: str, genre: str, text: str) -> Optional[str]:
+    """The template engine for a request. This runs before the planner's engine routing, so it repeats its rule: a named
+    engine is kept (a 2D request naming three.js goes to Phaser); with none named, a 3D request goes to the default 3D
+    engine, and so does a request whose genre label is the name of a gated 3D seed with no 2D seed of that name
+    ("curling", "bowling": games Prosper only has in 3D) unless the brief says 2D outright."""
+    from conductor import platform_routing as R
+    p = (platform or "").strip().lower().split("+")[0].replace(".", "")
+    if p in ("", "phaser", "javascript", "js", "generic-web", "generic", "threejs", "three", "3d", "web3d", "html5", "web"):
+        named_3d = p in ("threejs", "three", "3d", "web3d")
+        if R.dimension_of(genre, text) == "3d":
+            eng = "threejs" if named_3d else R.default_3d_engine()
+            return eng if eng == "threejs" else None
+        if R.has_2d_cue(genre, text):
+            return "phaser"
+        if named_3d:
+            return "threejs"        # the caller chose three.js and the brief does not say 2D
+        slug = re.sub(r"[^a-z0-9]+", "_", (genre or "").lower()).strip("_")
+        if slug and R.default_3d_engine() == "threejs" and not any(seeds_dir().glob(f"phaser__{slug}__*")):
+            for cand in (slug, slug + "_3d"):
+                if any(_gated(d) for d in seeds_dir().glob(f"threejs__{cand}__*")):
+                    return "threejs"
+        return "phaser"
+    return _engine(platform)
 
 
 def _family(engine: str, genre: str, text: str) -> str:
@@ -262,10 +300,12 @@ def gate(units: Path, platform: str, family: str, pid: str) -> Dict[str, Any]:
 def build(spec: Any, workspace: Path, store: Any = None, ask=None, gate_fn=None) -> Optional[Dict[str, Any]]:
     """Build `spec` from a template. Returns the play verdict when it passed, else None (caller falls back)."""
     text = f"{spec.title}  {getattr(spec, 'one_liner', '') or ''} {spec.description}"
-    seed = _user_seed(spec.platform or "", spec.genre or "", text) or match_seed(spec.platform or "", spec.genre or "", text)
+    eng = engine_for(spec.platform or "", spec.genre or "", text)
+    if not eng:
+        return None
+    seed = _user_seed(eng, spec.genre or "", text) or (match_seed(eng, spec.genre or "", text) if enabled_for(eng) else None)
     if not seed:
         return None
-    eng = _engine(spec.platform or "")
     fam = seed.name.split("__")[1] if seed.name.count("__") >= 2 else (spec.genre or "user")
     pdir = Path(workspace) / "projects" / spec.id
     print(f"[template-first] {spec.id}: building from {seed.name}")

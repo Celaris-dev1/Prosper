@@ -28,7 +28,7 @@ router = APIRouter(prefix="/api/conductor", tags=["Conductor"])
 class ConductorStartRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
     description: str = Field(..., min_length=50, description="Full game description with mechanics, systems, progression")
-    platform: str = Field(default="godot+gdscript", description="Target platform")
+    platform: str = Field(default="", description="Target platform; empty lets Prosper choose (Phaser for 2D, three.js for 3D)")
     genre: str = Field(default="rpg", description="Game genre")
     multiplayer: bool = Field(default=False)
     max_players: int = Field(default=4, ge=1, le=100)

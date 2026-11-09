@@ -148,9 +148,9 @@ def test_user_template_is_a_start_candidate_and_toggles():
 def test_template_first_picks_user_template_and_copies_it(tmp_path, monkeypatch):
     from conductor import template_build as tb
     monkeypatch.delenv("PROSPER_TEMPLATE_FIRST", raising=False)
-    assert not tb.enabled()
+    assert not tb._has_user_start()
     pid = _add_game()
-    assert tb.enabled()                                      # a user template switched on is a request for template-first
+    assert tb._has_user_start() and tb.enabled()             # a user template switched on is used without the Phaser switch
     seed = tb._user_seed("phaser+js", "puzzle", "Card Match Pro  a memory card matching game with flipping")
     assert seed and seed.name == "card-match-pro"
     assert tb._user_seed("phaser+js", "racing", "Neon Racer  a car game") is None

@@ -1,10 +1,11 @@
 """Which engine builds a request, and what shape the build takes.
 
-Phaser builds 2D games; Godot (and Roblox) build 3D. A 2D request that names Godot is redirected
-to Phaser, and a 3D request with no engine (or with Phaser) goes to Godot. Explicit choices of
-another engine (Roblox, Unity, three.js, ...) are left alone.
+Phaser builds 2D games; three.js builds 3D (Godot and Roblox when the request names them). A 2D
+request that names a 3D engine is redirected to Phaser, and a 3D request with no engine (or with
+Phaser) goes to the default 3D engine, three.js. Explicit choices of another engine (Godot, Roblox,
+Unity, ...) are left alone.
 
-Medium and large builds get a backend + client shape: a server owns the state and the Godot client
+Medium and large builds get a backend + client shape: a server owns the state and the 3D client
 renders it. Small builds stay client-only.
 """
 from __future__ import annotations
@@ -13,14 +14,15 @@ import os
 import re
 from typing import Optional, Tuple
 
-# Engines that build 3D games. Godot is the default until the head-to-head comparison says otherwise;
-# PROSPER_3D_ENGINE=threejs flips the default, and an explicit platform always wins.
+# Engines that build 3D games. three.js is the default: it is where the gated 3D templates, the shared runtime and
+# the look layer live. PROSPER_3D_ENGINE=godot flips the default back, and an explicit platform always wins.
 ENGINES_3D = ("godot", "threejs")
+DEFAULT_3D = "threejs"
 
 
 def default_3d_engine() -> str:
-    e = (os.environ.get("PROSPER_3D_ENGINE") or "godot").strip().lower().replace(".", "")
-    return e if e in ENGINES_3D else "godot"
+    e = (os.environ.get("PROSPER_3D_ENGINE") or DEFAULT_3D).strip().lower().replace(".", "")
+    return e if e in ENGINES_3D else DEFAULT_3D
 
 _SIGNALS_3D = [
     "3d", "3-d", "three dimensional", "three-dimensional", "first person", "first-person", "fps",
@@ -48,6 +50,12 @@ def _has(signal: str, text: str) -> bool:
 
 def _text(*parts: Optional[str]) -> str:
     return " " + " ".join((p or "") for p in parts).lower() + " "
+
+
+def has_2d_cue(genre: Optional[str] = "", description: Optional[str] = "") -> bool:
+    """True when the request says 2D outright (pixel art, side-scroller, top-down ...)."""
+    text = _text(genre, description)
+    return any(_has(s, text) for s in _SIGNALS_2D)
 
 
 def dimension_of(genre: Optional[str] = "", description: Optional[str] = "") -> str:

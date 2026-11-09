@@ -275,14 +275,14 @@ class ConductorService:
             for w in platform_warnings:
                 print(f"[conductor] ⚠️  Platform validation: {w}")
 
-        platform = resolved_platform or _PLATFORM_NORMALIZE.get(spec.platform or "", "godot+gdscript")
+        # No engine named anywhere: leave it empty and let the routing below choose (Phaser for 2D, the default 3D
+        # engine for 3D). It used to become Godot here, which made every unnamed 3D request a Godot build.
+        platform = resolved_platform or _PLATFORM_NORMALIZE.get(spec.platform or "", spec.platform or "")
         # Normalize "phaser+js" -> "phaser", "godot+gdscript" -> "godot"
-        platform = _PLATFORM_NORMALIZE.get(platform, platform)
-        if platform in (None, "", "godot+gdscript"):
-            platform = "godot"
+        platform = _PLATFORM_NORMALIZE.get(platform, platform) or ""
 
-        # Engine routing: Phaser builds 2D, Godot builds 3D. A 2D request that names Godot is
-        # redirected, and a 3D request with no engine (or Phaser) goes to Godot.
+        # Engine routing: Phaser builds 2D, three.js builds 3D. A 2D request that names a 3D engine is
+        # redirected, and a 3D request with no engine (or Phaser) goes to the default 3D engine.
         from conductor import platform_routing as _route
         platform, _route_why = _route.route_platform(platform, spec.genre, user_text)
         if _route_why:
