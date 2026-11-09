@@ -1024,7 +1024,10 @@ def _ensure_phaser_entrypoint(file_tree: FileTree, title: str, platform: str) ->
     404 and the game never booted)."""
     out = _ensure_phaser_entrypoint_core(file_tree, title, platform)
     html = out.get("index.html", "") if isinstance(out, dict) else ""
-    if "./prosper/three/addons/" in html and not any(k.startswith("prosper/three/addons/") for k in out):
+    # look-kit.js imports its addons by relative path, so it needs them even when the game's own code names none
+    # (raw racing build 39cf7e4a: map without addon entries, look-kit 404 on RoomEnvironment, game never booted).
+    _kit = isinstance(out, dict) and "prosper/look-kit.js" in out
+    if ("./prosper/three/addons/" in html or _kit) and not any(k.startswith("prosper/three/addons/") for k in out):
         _root = Path(__file__).parent / "web_templates" / "three" / "addons"
         for f in _root.rglob("*.js"):
             out["prosper/three/addons/" + f.relative_to(_root).as_posix()] = f.read_text(encoding="utf-8")

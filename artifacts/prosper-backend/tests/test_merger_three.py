@@ -28,6 +28,17 @@ def test_bundled_threejs_game_ships_the_addons_its_import_map_names():
     assert "prosper/three/addons/postprocessing/EffectComposer.js" in out
 
 
+@pytest.mark.skipif(not shutil.which("esbuild") and not shutil.which("npx"), reason="needs esbuild")
+def test_look_kit_ships_with_the_addons_it_imports_even_when_the_game_names_none():
+    tree = {"game/index.ts": (
+        "import * as THREE from 'three';\n"
+        "export function startGame() { return new THREE.Scene(); }\n"
+        "startGame();\n")}
+    out = m._ensure_phaser_entrypoint(tree, "Racing", "threejs")
+    if "prosper/look-kit.js" in out:
+        assert "prosper/three/addons/environments/RoomEnvironment.js" in out
+
+
 def test_completeness_ignores_the_pipelines_vendored_libraries(tmp_path):
     from conductor.quality.completeness_validator import validate_completeness
     (tmp_path / "prosper/three/addons").mkdir(parents=True)
