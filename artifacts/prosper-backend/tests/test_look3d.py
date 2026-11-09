@@ -53,3 +53,14 @@ def test_pick():
     assert look3d.pick("Neon cyber racer") == "neon"
     assert look3d.pick("Asteroid miner in deep space") == "space"
     assert look3d.pick("Farm tycoon") == "day"
+
+
+def test_art_card_is_the_look_part_of_the_threejs_contract(monkeypatch):
+    from conductor import builder, look3d
+    monkeypatch.delenv("PROSPER_ART_CARD", raising=False)
+    card = look3d.art_card()
+    assert "FORMS" in card and "InstancedMesh" in card and card.endswith("\n")
+    assert "emissive materials with bloom" not in card            # the old advice: effects before shape
+    assert builder._look3d_art_card() == card
+    monkeypatch.setenv("PROSPER_ART_CARD", "0")
+    assert look3d.art_card().startswith("- Make it look good")    # the old line, for a before/after baseline

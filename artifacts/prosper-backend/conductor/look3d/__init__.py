@@ -33,6 +33,23 @@ def enabled() -> bool:
     return os.environ.get("PROSPER_LOOK_BOOST", "1") != "0"
 
 
+# What the model is told about looks when it writes a three.js build from scratch. The card replaced one line ("emissive
+# materials with bloom, a gradient sky, fog, coloured lights ...") that asked for effects before shape; on DeepSeek-V4.1-Flash
+# that line gave primitive scenes with a burnt-out bloom, and the card gave authored models, a layered world and a themed HUD
+# (Docs/3D-VISUALS-RESEARCH.md). PROSPER_ART_CARD=0 puts the old line back, for a before/after baseline.
+_OLD_LOOK_LINE = ("- Make it look good: emissive materials with bloom, a gradient sky, fog, coloured lights, "
+                  "particle bursts on hits, camera shake. Flat default-grey meshes are a defect.\n")
+
+
+def art_card() -> str:
+    if os.environ.get("PROSPER_ART_CARD", "1") == "0":
+        return _OLD_LOOK_LINE
+    try:
+        return Path(__file__).with_name("art_card.md").read_text(encoding="utf-8").rstrip() + "\n"
+    except OSError:
+        return _OLD_LOOK_LINE
+
+
 def pick(brief: str) -> str:
     low = (brief or "").lower()
     for name, words in _WORDS:

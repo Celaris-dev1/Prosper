@@ -173,6 +173,12 @@ truncated and discarded."""
 
 
 
+def _look3d_art_card() -> str:
+    """The art-direction part of the three.js contract (conductor/look3d/art_card.md)."""
+    from conductor.look3d import art_card
+    return art_card()
+
+
 def _extract_file_blocks(text: str) -> list[dict]:
     """
     Extract FILE blocks from text. Used by both v2 parser and patch loop.
@@ -1407,8 +1413,7 @@ def build_prompt(
             "of the page to start it, then holds W, D, Space and the arrow keys and requires a body or the camera "
             "to move. Real keyboard input (keydown/keyup by `event.code`), no pointer lock required.\n"
             "- Publish your own numbers with `window.__prosperState = { score, wave, health }`.\n"
-            "- Make it look good: emissive materials with bloom, a gradient sky, fog, coloured lights, "
-            "particle bursts on hits, camera shake. Flat default-grey meshes are a defect.\n"
+            + _look3d_art_card() +
             "- DOM overlays (HUD, menu, game over) style themselves inline: position, colour, font, background. The page "
             "has no stylesheet of yours. Show ONE HUD and ONE game-over screen: when two units draw the same thing, "
             "create one and leave the other out. A screen that is not showing is `display: none`; never leave a "
