@@ -348,14 +348,24 @@ def inject(units_dir: Path, project_dir: Optional[Path] = None) -> bool:
     units_dir = Path(units_dir)
     man = manifest(project_dir or units_dir.parent)
     index = units_dir / "index.html"
-    if not man or not man.get("models") or not index.is_file():
-        return False
     src = shop_dir(project_dir or units_dir.parent) / "models"
     dst = units_dir / "prosper" / "models"
+    carried = dst / "manifest.json"
+    if not man and carried.is_file():
+        # a copy of the build away from its project (the repair agent's working copy): the models travel with the units.
+        # Without this the copy's page lost ProsperModels and its gate could not see which models the game uses.
+        try:
+            man, src = json.loads(carried.read_text(encoding="utf-8")), dst
+        except (OSError, ValueError):
+            man = None
+    if not man or not man.get("models") or not index.is_file():
+        return False
     dst.mkdir(parents=True, exist_ok=True)
     names = [m["name"] for m in man["models"] if (src / f"{m['name']}.js").is_file()]
-    for n in names:
-        shutil.copy(src / f"{n}.js", dst / f"{n}.js")
+    if src != dst:
+        for n in names:
+            shutil.copy(src / f"{n}.js", dst / f"{n}.js")
+        carried.write_text(json.dumps(man), encoding="utf-8")
     meta = {m["name"]: {"height": m["height"], "role": m["role"]} for m in man["models"] if m["name"] in names}
     head = "".join(f"import m{i} from './models/{n}.js';\n" for i, n in enumerate(names))
     table = "const FACTORIES = {" + ", ".join(f"{json.dumps(n)}: m{i}" for i, n in enumerate(names)) + "};\n"

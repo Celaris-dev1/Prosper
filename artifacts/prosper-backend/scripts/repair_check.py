@@ -96,7 +96,8 @@ def look_pass(units: Path, v: dict) -> dict:
     now = {m["name"] for m in web3d_play.unused_models(v.get("models"))}
     score = ((v.get("visual") or {}).get("vlm") or {}).get("score")
     if before:
-        better = len(now) < len(before)
+        # no model report at all (the page lost ProsperModels) is not an improvement
+        better = bool(v.get("models")) and len(now) < len(before)
         why = f"still unused: {', '.join(sorted(now))}. In the running game `ProsperModels.used()` must list them: call `ProsperModels.make('<name>')` where each is created"
     else:
         better = score is None or was.get("vision") is None or score >= min(70, was["vision"] + 8)

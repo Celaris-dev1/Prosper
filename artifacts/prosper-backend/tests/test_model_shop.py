@@ -117,3 +117,20 @@ def test_unused_models_names_cast_the_game_never_asked_for():
     assert [m["name"] for m in web3d_play.unused_models(ms)] == ["car"]
     assert web3d_play.unused_models(None) == []
     assert web3d_play.unused_models({"list": ms["list"], "used": None}) == []      # an older models.js that does not report use
+
+
+def test_inject_works_in_a_copy_of_the_units_away_from_the_project(tmp_path):
+    """The repair agent gates a copy of units/ with no model_shop beside it: the models must still load there."""
+    import shutil
+    proj = tmp_path / "p"; shop = proj / "model_shop" / "models"; shop.mkdir(parents=True)
+    (shop / "car.js").write_text("export default function make(THREE) { return new THREE.Group(); }\n")
+    (proj / "model_shop" / "manifest.json").write_text(json.dumps({"palette": {}, "world": {}, "models": [
+        {"name": "car", "what": "a car", "role": "player", "height": 1.4}]}))
+    units = proj / "units"; units.mkdir()
+    page = '<html><head><script type="module" src="./main.js"></script></head></html>'
+    (units / "index.html").write_text(page)
+    assert ms.inject(units)
+    copy = tmp_path / "repair" / "units"; shutil.copytree(units, copy)
+    (copy / "index.html").write_text(page)                      # the merger rewrites the page in the copy
+    assert ms.inject(copy)
+    assert "prosper/models.js" in (copy / "index.html").read_text()
