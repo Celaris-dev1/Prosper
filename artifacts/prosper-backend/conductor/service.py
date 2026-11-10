@@ -2246,6 +2246,9 @@ class ConductorService:
                 print(f"[conductor] rescue: {pid} still {verdict} after Jules")
                 return False
             print(f"[conductor] 🛟 rescue held: {pid} is playable")
+            if play_v.get("look_fix"):
+                # a rescued build gets the same look pass as any other playable one (run 4: two rescued builds used none of the shop's models)
+                await self._look_pass(plan, units_dir, platform, play_v)
             self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="build.completed",
                                                payload={"rescued": True, "reason": reason}))
             return True
