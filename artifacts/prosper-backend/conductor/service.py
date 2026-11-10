@@ -1918,6 +1918,8 @@ class ConductorService:
                             play_v, verdict = await self._try_repair(plan, units_dir, platform, play_v, verdict)
                             play_v, verdict = await self._brief_gates(plan, units_dir, play_v, verdict)
                         _play_transcript = play_v.get("transcript") or play_v.get("detail") or ""
+                    if verdict == "playable" and play_v.get("look_fix"):
+                        play_v = await self._look_pass(plan, units_dir, platform, play_v)
                     # missing-assets (rc 7) was produced but never gated.
                     # c3b4723c: a gate that timed out ("error") skipped this
                     # block and the build went on to pass post-merge.
@@ -2250,6 +2252,60 @@ class ConductorService:
         except Exception as e:
             print(f"[conductor] rescue skipped for {pid}: {type(e).__name__}: {e}")
             return False
+
+    async def _look_pass(self, plan, units_dir, platform: str, play_v: Dict[str, Any]) -> Dict[str, Any]:
+        """One pass by the repair agent on the looks of a build that already plays (unused shop models, a poor
+        picture). The agent works in a copy and only a copy that still passes the play gate comes back; the build is
+        also kept aside and put back if the real gate then disagrees. Once per project. Returns the play verdict to use."""
+        pid = plan.spec.id
+        seen = getattr(self, "_look_passes", set())
+        self._look_passes = seen
+        if pid in seen:
+            return play_v
+        seen.add(pid)
+        import shutil
+        from conductor import repair_agent as _ra, web3d_play
+        if not _ra.enabled():
+            return play_v
+        before = [m["name"] for m in web3d_play.unused_models(play_v.get("models"))]
+        _score = lambda v: ((v.get("visual") or {}).get("vlm") or {}).get("score")
+        self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="look.start", payload={
+            "unused_models": before, "vision_score": _score(play_v), "detail": play_v["look_fix"][:1500]}))
+        keep = Path(units_dir).parent / "units.prelook"
+        try:
+            shutil.rmtree(keep, ignore_errors=True)
+            shutil.copytree(units_dir, keep, symlinks=True)
+            ask = {**play_v, "verdict": "not-playable", "gate_verdict": "ugly-look", "detail": play_v["look_fix"],
+                   "_budget_minutes": int(os.environ.get("PROSPER_LOOK_PASS_MINUTES", "20"))}
+            fam = self._family(plan)
+            fixed = await asyncio.to_thread(_ra.run_repair, self, plan, units_dir, platform, fam, ask)
+            if not fixed:
+                self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="look.done", payload={"changed": False, "why": "no passing rework"}))
+                return play_v
+            for _stale in (".merge_failed", "__MERGE_MANIFEST__.json"):
+                (units_dir / _stale).unlink(missing_ok=True)
+            self._ensure_browser_entrypoint(pid, units_dir, platform)
+            scenes = units_dir / "scenes.json"
+            again = self._verify_browser_playable(pid, units_dir, platform, str(scenes) if scenes.is_file() else None, family=fam) or {}
+            if again.get("verdict") != "playable":
+                shutil.rmtree(units_dir, ignore_errors=True)
+                shutil.copytree(keep, units_dir, symlinks=True)
+                self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="look.done", payload={
+                    "changed": False, "why": f"rework did not pass the real gate ({again.get('verdict')}); build put back"}))
+                return play_v
+            after = [m["name"] for m in web3d_play.unused_models(again.get("models"))]
+            self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="look.done", payload={
+                "changed": True, "unused_before": before, "unused_after": after, "vision_before": _score(play_v),
+                "vision_after": _score(again), "files": fixed.get("repair_files")}))
+            self.store.append_event(BuildEvent(project_id=pid, unit_id=None, kind="browser.play", payload=again))
+            print(f"[conductor] look pass for {pid}: unused models {len(before)} -> {len(after)}, vision {_score(play_v)} -> {_score(again)}")
+            return again
+        except Exception as e:
+            print(f"[conductor] look pass skipped for {pid}: {e}")
+            if keep.is_dir() and not (Path(units_dir) / "index.html").is_file():
+                shutil.rmtree(units_dir, ignore_errors=True)
+                shutil.copytree(keep, units_dir, symlinks=True)
+            return play_v
 
     async def _try_repair(self, plan, units_dir, platform: str, play_v: Dict[str, Any],
                           verdict: str) -> tuple:
@@ -2871,36 +2927,32 @@ class ConductorService:
         r = web3d_play.check(units_dir, keep=units_dir.parent / "web3d_play")
         v = r.get("verdict", "not-run")
         vis = r.get("visual") or {}
+        _look_fix = ""
         if v == "playable" and os.environ.get("PROSPER_VISUAL_GATE", "0") == "1":
             # The game plays but looks bad (black, flat, empty), or it drew its cast from boxes while the model shop's
-            # models sat unused: hand the repair pass concrete notes. A look failure is asked for twice at most per
-            # project, so a game that plays is never thrown away over its looks.
+            # models sat unused. It stays playable: the notes go to one look pass (_look_pass), which keeps the
+            # build as it is unless the reworked one still passes this gate.
             _unused = web3d_play.unused_models(r.get("models"))
-            _tries = units_dir.parent / "look_gate_tries"
-            try:
-                _n = int(_tries.read_text()) if _tries.is_file() else 0
-            except (OSError, ValueError):
-                _n = 0
-            if (vis.get("ok") is False or _unused) and _n < 2:
-                try:
-                    _tries.write_text(str(_n + 1))
-                except OSError:
-                    pass
-                v = "ugly-look"
-                _d = []
-                if _unused:
-                    _d.append("READY-MADE MODELS NOT USED. The pipeline modelled these and the game drew its own from primitives instead: "
-                              + ", ".join(f"'{m['name']}' ({m['role']})" for m in _unused)
-                              + ". Where the game creates each of those objects, replace the primitive meshes with "
-                              "`(window as any).ProsperModels.make('<name>')` (a THREE.Group: base on y = 0, centred, front +Z) and add it to "
-                              "the object's group; keep the object's logic, position and `userData` as they are")
-                if vis.get("ok") is False:
-                    _d.append(f"VISUAL QUALITY {vis.get('score')}/100 (screenshots from the play gate). Fix the look, not the logic: "
-                              + " | ".join(vis.get("notes") or []))
-                r["detail"] = ". ".join(_d) + ". Do not change game rules or controls."
+            _d = []
+            if _unused:
+                _d.append("READY-MADE MODELS NOT USED. The pipeline modelled these and the game drew its own from primitives instead: "
+                          + ", ".join(f"'{m['name']}' ({m['role']})" for m in _unused)
+                          + ". Where the game creates each of those objects, replace the primitive meshes with "
+                          "`(window as any).ProsperModels.make('<name>')` (a THREE.Group: base on y = 0, centred, front +Z) and add it to "
+                          "the object's group; keep the object's logic, position and `userData` as they are")
+            if vis.get("ok") is False:
+                _d.append(f"VISUAL QUALITY {vis.get('score')}/100 (screenshots from the play gate). Fix the look, not the logic: "
+                          + " | ".join(vis.get("notes") or []))
+            if _d:
+                _look_fix = ("THE GAME PLAYS AND MUST KEEP PLAYING. This is a pass on its looks only. " + ". ".join(_d)
+                             + ". Do not change game rules, controls, the start flow or `render_game_to_text`.")
         out = {"project_id": pid, "platform": platform, "verdict": self._WEB3D_VERDICTS.get(v, "error"),
                "gate_verdict": v, "detail": r.get("detail", ""), "console_errors": r.get("console_errors"),
                "frames": r.get("frames"), "probe": r.get("probe"), "shots": r.get("shots"), "visual": vis or None}
+        if r.get("models"):
+            out["models"] = r.get("models")
+        if _look_fix:
+            out["look_fix"] = _look_fix
         if v in ("no-state", "no-canvas", "no-start"):
             # the bundle may simply never start the game (a nested start(), only test helpers run): say so, with the fix
             try:

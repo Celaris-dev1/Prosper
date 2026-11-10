@@ -178,7 +178,7 @@ function groundKind(mesh) {
   else if (m.color) c.copy(m.color); else return null;
   const h = {}; c.getHSL(h); const deg = h.h * 360;
   if (h.l > 0.82 && h.s < 0.25) return ['snow', c];
-  if (deg >= 65 && deg <= 170 && h.s > 0.12 && h.l > 0.08 && h.l < 0.75) return ['grass', c];
+  if (deg >= 65 && deg <= 180 && h.s > 0.12 && h.l > 0.08 && h.l < 0.75) return ['grass', c];
   if (deg >= 18 && deg <= 58 && h.s > 0.15 && h.l > 0.4) return ['sand', c];
   return null;
 }
