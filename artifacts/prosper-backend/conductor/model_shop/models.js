@@ -41,8 +41,10 @@ function normalise(inner, height) {
   return true;
 }
 
+const used = new Set();   // names the game itself asked for (the play gate reads it: a model nobody asked for was drawn from boxes instead)
 function make(name, opts = {}) {
   const key = find(name), meta = (key && META[key]) || {};
+  if (key && !opts.__pipeline) used.add(key);
   const height = Number(opts.height) > 0 ? Number(opts.height) : (meta.height || 1.5);
   const g = new THREE.Group(); g.name = String(name);
   let inner = null;
@@ -60,7 +62,8 @@ function make(name, opts = {}) {
 
 // Many copies of one model as InstancedMesh (one per sub-mesh). transforms: [{ x, y, z, ry, s }]
 function scatter(name, transforms, opts = {}) {
-  const proto = make(name, opts), out = new THREE.Group(); out.name = 'scatter_' + name;
+  if (find(name) && !opts.__pipeline) used.add(find(name));
+  const proto = make(name, { ...opts, __pipeline: true }), out = new THREE.Group(); out.name = 'scatter_' + name;
   proto.updateMatrixWorld(true);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), s = new THREE.Vector3(), w = new THREE.Matrix4();
   proto.traverse((o) => {
@@ -82,6 +85,7 @@ const api = {
   list: () => Object.keys(FACTORIES).map((k) => ({ name: k, ...META[k] })),
   scenery: () => (WORLD.scenery || []).filter((n) => FACTORIES[n]),
   palette: PALETTE, world: WORLD,
+  used: () => [...used],
 };
 globalThis.ProsperModels = api;
 export { make, scatter };

@@ -110,7 +110,7 @@ function scenery(scene, box, L, name) {
       const a = rnd() * Math.PI * 2, k = 1.08 + rnd() * 0.55, which = rnd() < 0.62 || own.length === 1 ? 0 : 1 + Math.floor(rnd() * (own.length - 1));
       lists[which].push({ x: c.x + Math.cos(a) * (halfX0 + 2) * k, y, z: c.z + Math.sin(a) * (halfZ0 + 2) * k, ry: rnd() * 6.28, s: 0.75 + rnd() * 0.6 });
     }
-    own.forEach((nm, j) => { if (!lists[j].length) return; try { const g = PM.scatter(nm, lists[j]); g.traverse((o) => { o.userData.look = true; }); group.add(g); } catch (e) { /* keep going */ } });
+    own.forEach((nm, j) => { if (!lists[j].length) return; try { const g = PM.scatter(nm, lists[j], { __pipeline: true }); g.traverse((o) => { o.userData.look = true; }); group.add(g); } catch (e) { /* keep going */ } });
     report.added.push('own-scenery');
   }
   const ms = own.length ? [] : parts.map(([g, col]) => {

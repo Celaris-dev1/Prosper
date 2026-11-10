@@ -39,6 +39,21 @@ def check(root: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
     return out
 
 
+def _visual_min() -> int:
+    try:
+        return int(os.environ.get("PROSPER_VISUAL_MIN", "70"))
+    except ValueError:
+        return 70
+
+
+def unused_models(models: Optional[Dict[str, Any]]) -> list:
+    """Shop models with a part in the game (not scenery) that the game never asked for: it drew its own from primitives."""
+    if not models or models.get("used") is None:
+        return []
+    used = set(models.get("used") or [])
+    return [m for m in (models.get("list") or []) if m.get("role") not in ("scenery", "prop", None) and m.get("name") not in used]
+
+
 def _check_once(root: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
     root = Path(root)
     if not (root / "index.html").is_file():
@@ -67,6 +82,7 @@ def _check_once(root: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
                 "probe": {k: probe.get(k) for k in ("scene0", "scene1", "startedBy", "movedBy", "bodies",
                                                     "response", "fps", "gameState", "live", "render", "expectAddons")}})
     out["addons"] = probe.get("addons")
+    out["models"] = probe.get("models")
     try:   # advisory look score from the gate's own screenshots (not part of the verdict until calibrated on real shots)
         from conductor import visual_quality
         out["visual"] = visual_quality.score_dir(shots)
@@ -76,6 +92,10 @@ def _check_once(root: Path, keep: Optional[Path] = None) -> Dict[str, Any]:
             out["visual"]["vlm"] = j
             if j:
                 out["visual"]["notes"] = list(out["visual"]["notes"]) + j["fixes"]
+                # the vision model's opinion is the better one: the pixel score passed a bare teal plane with box cars at 98
+                if j["score"] < _visual_min():
+                    out["visual"]["ok"] = False
+                    out["visual"]["score"] = min(out["visual"].get("score") or 100, j["score"])
     except Exception as e:
         out["visual"] = {"score": None, "ok": None, "notes": [f"visual check failed: {e}"]}
     return out

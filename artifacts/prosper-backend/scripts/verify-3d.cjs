@@ -173,6 +173,8 @@ const EPS = 0.05;
     out.uid = last && last.uid; out.peers = last && last.peers;
   }
   // add-ons: what the build installed, their live numbers, and their own self-tests (the page exposes window.__prosperAddonTest)
+  // the model shop's models (conductor/model_shop): which exist and which the game asked for
+  out.models = await page.evaluate(() => { const m = globalThis.ProsperModels; try { return m && m.list ? { list: m.list().map((x) => ({ name: x.name, role: x.role })), used: m.used ? m.used() : null } : null; } catch (e) { return null; } }).catch(() => null);
   out.addons = await page.evaluate(async () => ({
     report: (window.__prosper && window.__prosper.state && window.__prosper.state.addons) || null,
     tests: window.__prosperAddonTest ? await window.__prosperAddonTest() : null,

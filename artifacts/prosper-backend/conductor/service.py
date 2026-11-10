@@ -2871,12 +2871,33 @@ class ConductorService:
         r = web3d_play.check(units_dir, keep=units_dir.parent / "web3d_play")
         v = r.get("verdict", "not-run")
         vis = r.get("visual") or {}
-        if v == "playable" and os.environ.get("PROSPER_VISUAL_GATE", "0") == "1" and vis.get("ok") is False:
-            # the game plays but looks bad (black, flat, empty): hand the repair pass concrete notes about the picture
-            v = "ugly-look"
-            r["detail"] = (f"VISUAL QUALITY {vis.get('score')}/100 (screenshots from the play gate). Fix the look, not the logic: "
-                           + " | ".join(vis.get("notes") or []) + ". Use game.applyLook('<day|dusk|night|neon|overcast|desert|snow|space|noir|pastel>') "
-                           "and dress the scene with props (dress(game, ...)) instead of a bare background colour.")
+        if v == "playable" and os.environ.get("PROSPER_VISUAL_GATE", "0") == "1":
+            # The game plays but looks bad (black, flat, empty), or it drew its cast from boxes while the model shop's
+            # models sat unused: hand the repair pass concrete notes. A look failure is asked for twice at most per
+            # project, so a game that plays is never thrown away over its looks.
+            _unused = web3d_play.unused_models(r.get("models"))
+            _tries = units_dir.parent / "look_gate_tries"
+            try:
+                _n = int(_tries.read_text()) if _tries.is_file() else 0
+            except (OSError, ValueError):
+                _n = 0
+            if (vis.get("ok") is False or _unused) and _n < 2:
+                try:
+                    _tries.write_text(str(_n + 1))
+                except OSError:
+                    pass
+                v = "ugly-look"
+                _d = []
+                if _unused:
+                    _d.append("READY-MADE MODELS NOT USED. The pipeline modelled these and the game drew its own from primitives instead: "
+                              + ", ".join(f"'{m['name']}' ({m['role']})" for m in _unused)
+                              + ". Where the game creates each of those objects, replace the primitive meshes with "
+                              "`(window as any).ProsperModels.make('<name>')` (a THREE.Group: base on y = 0, centred, front +Z) and add it to "
+                              "the object's group; keep the object's logic, position and `userData` as they are")
+                if vis.get("ok") is False:
+                    _d.append(f"VISUAL QUALITY {vis.get('score')}/100 (screenshots from the play gate). Fix the look, not the logic: "
+                              + " | ".join(vis.get("notes") or []))
+                r["detail"] = ". ".join(_d) + ". Do not change game rules or controls."
         out = {"project_id": pid, "platform": platform, "verdict": self._WEB3D_VERDICTS.get(v, "error"),
                "gate_verdict": v, "detail": r.get("detail", ""), "console_errors": r.get("console_errors"),
                "frames": r.get("frames"), "probe": r.get("probe"), "shots": r.get("shots"), "visual": vis or None}

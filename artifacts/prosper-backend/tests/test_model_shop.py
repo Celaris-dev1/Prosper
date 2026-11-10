@@ -109,3 +109,11 @@ def test_look_picker_does_not_read_a_key_as_a_place():
     assert look3d.pick("mine an asteroid") == "space"
     assert look3d.pick("a warm kitchen") == "day" and look3d.pick("war in the trenches") == "overcast"
     assert look3d.pick("explore ice caves") == "snow"
+
+
+def test_unused_models_names_cast_the_game_never_asked_for():
+    from conductor import web3d_play
+    ms = {"list": [{"name": "car", "role": "player"}, {"name": "pine", "role": "scenery"}, {"name": "coin", "role": "pickup"}], "used": ["coin"]}
+    assert [m["name"] for m in web3d_play.unused_models(ms)] == ["car"]
+    assert web3d_play.unused_models(None) == []
+    assert web3d_play.unused_models({"list": ms["list"], "used": None}) == []      # an older models.js that does not report use
