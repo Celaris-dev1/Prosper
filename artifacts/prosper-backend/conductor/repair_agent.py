@@ -231,6 +231,9 @@ def _evidence(v: Dict[str, Any]) -> str:
     if v.get("platform") == "godot":
         errs = v.get("console_errors_detail") or v.get("console_errors")
         return detail[-9000:] + ("\n\nERRORS (full):\n" + json.dumps(errs, indent=1)[:9000] if errs else "")
+    if v.get("gate_verdict") == "ugly-look" or v.get("_look"):
+        # a look pass (service._look_pass): the game plays, the whole detail is the job
+        return "LOOK PASS (the game plays; `./check` fails until the looks below are fixed AND it still plays):\n" + detail[-9000:]
     keep = [l for l in detail.splitlines()
             if any(k in l for k in ("VERDICT", "addon", "[game]", "PAGEERROR", "probe", "core loop",
                                     "CONSOLE_ERRORS_JSON", "idle:", "assets:"))]
@@ -621,6 +624,9 @@ def _repair_one(svc: Any, plan: Any, units_dir: Path, platform: str, family: str
         brief += "\n## " + _HINTS[racer % len(_HINTS)] + "\n"
     (rdir / "REPAIR_BRIEF.md").write_text(brief, encoding="utf-8")
     _write_check(rdir, platform, family, mode)
+    if play_v.get("_look"):
+        # read by scripts/repair_check.py: a look pass is only passed by a copy that plays AND looks better than this
+        (rdir / "LOOK_PASS").write_text(json.dumps(play_v["_look"]), encoding="utf-8")
 
     keys = _keys()
     model = _model(keys)

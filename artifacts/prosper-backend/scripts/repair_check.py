@@ -75,8 +75,36 @@ def check(units: Path, platform: str = "phaser+js", family: str = "", pid: str =
         said = "\n".join(l for l in log.getvalue().splitlines() if "error" in l.lower() or "MERGE_FAILED" in l)
         return {"verdict": "merge-failed", "detail": (text + "\n" + said).strip()}
     scenes = units / "scenes.json"
-    return C._verify_browser_playable(stub, pid, units, platform, str(scenes) if scenes.is_file() else None,
-                                      family=family) or {"verdict": "not-run", "detail": ""}
+    v = C._verify_browser_playable(stub, pid, units, platform, str(scenes) if scenes.is_file() else None,
+                                   family=family) or {"verdict": "not-run", "detail": ""}
+    return look_pass(units, v)
+
+
+def look_pass(units: Path, v: dict) -> dict:
+    """In a look pass (LOOK_PASS beside units/, written by the repair agent's setup) a playable copy passes only when it
+    looks better than the build it started from: fewer of the model shop's models left unused, or, when none were
+    unused, a better vision score. Otherwise the verdict is not-playable with the look notes as the detail."""
+    mark = units.parent / "LOOK_PASS"
+    if v.get("verdict") != "playable" or not mark.is_file():
+        return v
+    try:
+        was = json.loads(mark.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return v
+    from conductor import web3d_play
+    before = set(was.get("unused") or [])
+    now = {m["name"] for m in web3d_play.unused_models(v.get("models"))}
+    score = ((v.get("visual") or {}).get("vlm") or {}).get("score")
+    if before:
+        better = len(now) < len(before)
+        why = f"still unused: {', '.join(sorted(now))}. In the running game `ProsperModels.used()` must list them: call `ProsperModels.make('<name>')` where each is created"
+    else:
+        better = score is None or was.get("vision") is None or score >= min(70, was["vision"] + 8)
+        why = f"vision score {score}/100, was {was.get('vision')}: it must reach {min(70, (was.get('vision') or 0) + 8)}"
+    if better:
+        return v
+    return {**v, "verdict": "not-playable", "gate_verdict": "ugly-look", "_look": was,
+            "detail": "LOOK NOT FIXED YET (the game still plays, good): " + why + ". " + (v.get("look_fix") or "")}
 
 
 def main() -> int:
@@ -92,6 +120,10 @@ def main() -> int:
         print(detail[:6000])
         print(f"REPAIR_CHECK_VERDICT: {v.get('verdict')}")
         return 0 if v.get("verdict") == "playable" else 1
+    if v.get("gate_verdict") == "ugly-look":
+        print(detail[:6000])
+        print(f"REPAIR_CHECK_VERDICT: {v.get('verdict')}")
+        return 1
     for line in detail.splitlines():
         if v.get("verdict") == "merge-failed" or any(k in line for k in ("VERDICT", "addon", "[game]", "PAGEERROR", "CONSOLE_ERRORS_JSON", a.family or "@@")):
             print(line[:2000])

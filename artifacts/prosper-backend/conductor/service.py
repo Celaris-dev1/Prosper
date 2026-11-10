@@ -2276,6 +2276,7 @@ class ConductorService:
             shutil.rmtree(keep, ignore_errors=True)
             shutil.copytree(units_dir, keep, symlinks=True)
             ask = {**play_v, "verdict": "not-playable", "gate_verdict": "ugly-look", "detail": play_v["look_fix"],
+                   "_look": {"unused": before, "vision": _score(play_v)},
                    "_budget_minutes": int(os.environ.get("PROSPER_LOOK_PASS_MINUTES", "20"))}
             fam = self._family(plan)
             fixed = await asyncio.to_thread(_ra.run_repair, self, plan, units_dir, platform, fam, ask)

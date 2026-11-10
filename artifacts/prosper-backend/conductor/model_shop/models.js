@@ -30,6 +30,48 @@ function placeholder(h) {
   return g;
 }
 
+// A factory builds a model from 20-30 small meshes, and four cars of 25 meshes each are 100 draw calls (the racing build
+// went over the gate's budget at 663). Everything that does not move is baked into one mesh per kind of surface, with the
+// colours as vertex colours. Left alone: the named moving parts and what hangs under them, meshes with children, and any
+// material that vertex colours cannot carry (transparent, textured, glowing).
+function bake(root, parts) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), keep = new Set(), groups = new Map(), m4 = new THREE.Matrix4();
+  for (const p of Object.values(parts || {})) if (p && p.isObject3D) p.traverse((o) => keep.add(o));
+  root.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || keep.has(o) || o.children.length || !o.geometry || !o.geometry.attributes.position) return;
+    const m = o.material;
+    if (!m || Array.isArray(m) || !m.isMeshStandardMaterial || m.transparent || m.map || m.vertexColors || m.wireframe || (m.emissive && m.emissive.getHex() !== 0)) return;
+    const key = [m.flatShading ? 1 : 0, Math.round(m.roughness * 4), Math.round(m.metalness * 4), m.side].join(':');
+    if (!groups.has(key)) groups.set(key, { mat: m, items: [] });
+    groups.get(key).items.push(o);
+  });
+  for (const { mat, items } of groups.values()) {
+    if (items.length < 2) continue;
+    let n = 0; const done = [];
+    for (const o of items) {
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      m4.multiplyMatrices(inv, o.matrixWorld); g.applyMatrix4(m4);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      const pos = g.attributes.position.array, nor = g.attributes.normal.array;
+      if (m4.determinant() < 0) for (let i = 0; i + 8 < pos.length; i += 9) for (const arr of [pos, nor]) for (let k = 0; k < 3; k++) { const t = arr[i + 3 + k]; arr[i + 3 + k] = arr[i + 6 + k]; arr[i + 6 + k] = t; }
+      done.push([pos, nor, o.material.color]); n += pos.length / 3;
+    }
+    const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3); let at = 0;
+    for (const [pos, nor, col] of done) {
+      P.set(pos, at); N.set(nor, at);
+      for (let i = 0; i < pos.length; i += 3) { C[at + i] = col.r; C[at + i + 1] = col.g; C[at + i + 2] = col.b; }
+      at += pos.length;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3)); geo.setAttribute('color', new THREE.BufferAttribute(C, 3));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: mat.flatShading, roughness: mat.roughness, metalness: mat.metalness, side: mat.side }));
+    mesh.name = 'baked';
+    for (const o of items) if (o.parent) o.parent.remove(o);
+    root.add(mesh);
+  }
+}
+
 // Bring whatever the factory built to the promised frame: base on y = 0, centred on x and z, the asked height.
 function normalise(inner, height) {
   inner.updateMatrixWorld(true);
@@ -49,7 +91,18 @@ function make(name, opts = {}) {
   const g = new THREE.Group(); g.name = String(name);
   let inner = null;
   if (key) {
-    try { inner = FACTORIES[key](THREE, opts); if (!inner || !inner.isObject3D || !normalise(inner, height)) inner = null; }
+    try {
+      inner = FACTORIES[key](THREE, opts);
+      if (inner && inner.isObject3D && opts.bake !== false) {
+        try {
+          const parts = inner.userData.parts || {}, ps = Object.values(parts).filter((p) => p && p.isObject3D);
+          bake(inner, parts);
+          // each moving part is baked on its own too (a wheel of tyre + hub + spokes becomes one mesh that still turns)
+          for (const p of ps) if (!p.isMesh) { const nested = {}; ps.forEach((q, i) => { if (q !== p) { let a = q.parent; while (a && a !== p) a = a.parent; if (a === p) nested[i] = q; } }); bake(p, nested); }
+        } catch (e) { /* the unbaked model is still right */ }
+      }
+      if (!inner || !inner.isObject3D || !normalise(inner, height)) inner = null;
+    }
     catch (e) { inner = null; try { console.warn('[models] ' + key + ': ' + (e && e.message || e)); } catch (_) {} }
   }
   if (!inner) inner = placeholder(height);
