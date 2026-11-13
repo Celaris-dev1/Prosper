@@ -181,7 +181,19 @@ class ConductorService:
                         _passed = bool(_row) and json.loads(_row[0]).get("verdict") == "playable"
                     except Exception:
                         _passed = True
-                if _old and _old.units and _ok and (len(_ok) < len(_old.units) or not _passed):
+                # a from-scratch build that never reached playable is not worth resuming when a template now fits the brief
+                # (templates and the nearest-template fallback are newer than many stored plans): the template path runs instead
+                _tmpl = False
+                if _old and _old.units and not _passed:
+                    try:
+                        from conductor import template_build as _tb
+                        _txt = f"{spec.title}  {getattr(spec, 'one_liner', '') or ''} {spec.description}"
+                        _tmpl = _tb.enabled() and _tb.engine_for(spec.platform or "", spec.genre or "", _txt) == "threejs"
+                    except Exception:
+                        _tmpl = False
+                if _tmpl:
+                    print(f"[conductor] {spec.id}: stored build never played; trying the template path before resuming it")
+                elif _old and _old.units and _ok and (len(_ok) < len(_old.units) or not _passed):
                     plan, _approved = _old, _ok
                     print(f"[conductor] {spec.id}: resuming interrupted build, keeping {len(_ok)}/{len(_old.units)} approved unit(s)")
             except Exception as _res_e:

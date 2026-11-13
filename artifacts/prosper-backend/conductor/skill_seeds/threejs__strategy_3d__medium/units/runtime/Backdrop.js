@@ -127,7 +127,8 @@ export function backdropTick(game, frame) {
     vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false, fog: false }));
   sky.userData.backdrop = true; sky.userData.lookSkip = true; sky.renderOrder = -1000; sky.frustumCulled = false;
   const st2 = { scene, sky };
-  if (!ownSky) { scene.add(sky); scene.background = null; } else st2.sky = new THREE.Object3D();
+  // the background colour stays (templates write to it every frame for day/night); the dome draws over it
+  if (!ownSky) scene.add(sky); else st2.sky = new THREE.Object3D();
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const size = box.getSize(new THREE.Vector3()), R = Math.max(size.x, size.z);
   let stars = false; scene.traverse((o) => { if (o.isPoints && o.geometry && o.geometry.attributes.position && o.geometry.attributes.position.count > 300) stars = true; });
