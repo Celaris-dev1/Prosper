@@ -130,7 +130,9 @@ export function backdropTick(game, frame) {
   if (!ownSky) { scene.add(sky); scene.background = null; } else st2.sky = new THREE.Object3D();
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const size = box.getSize(new THREE.Vector3()), R = Math.max(size.x, size.z);
-  if (!dark || hsl.l > 0.08) {
+  let stars = false; scene.traverse((o) => { if (o.isPoints && o.geometry && o.geometry.attributes.position && o.geometry.attributes.position.count > 300) stars = true; });
+  const space = dark || stars || (!bg && !scene.fog) || (scene.userData && scene.userData.space);   // night, space, neon: sky only, never land
+  if (!space) {
     const ring = new THREE.Group(); ring.userData.backdrop = true;
     const near = Math.min(far * 0.7, Math.max(R * 1.6, 160)), far2 = Math.min(far * 0.85, near * 1.35);
     ring.add(mountains(far2, horizon.clone().lerp(top, 0.25), rnd, near * 0.16, 48));
@@ -150,7 +152,7 @@ export function backdropTick(game, frame) {
       vertexShader: SEA_VS, fragmentShader: SEA_FS, fog: false }));
     sea.rotation.x = -Math.PI / 2; sea.position.y = box.min.y - 12; sea.userData.backdrop = true; sea.frustumCulled = false;
     scene.add(sea); st2.sea = sea;
-  } else if (!floats(scene, box)) {
+  } else if (!space && !floats(scene, box)) {
     // A board or arena that ends in nothing (tower defense, arena, golf): carry its ground out to the horizon in the
     // colour of its largest flat surface, a little darker, so the frame shows land, not grey void past the edge.
     const g = groundColor(scene);

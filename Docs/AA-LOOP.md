@@ -105,3 +105,8 @@ AA games so far (unattended): **0 / 10**
   most judged frames were taken before they ran. Both now wait on time. Also: the tower-defense board is cut from
   Kenney's palette atlas (white material, colour in the texture), so the snow theme's grass retint and the ground skirt
   saw "white" and did nothing; added UV-sampled mesh colours (`Look.uvColor`). Batch r3 (all fixes but the last) running.
+- 2026-11-13 ~23:00 UTC. r3 (11 briefs, timing fix live): 3.0-5.5, no better than cast12; with the backdrop finally
+  rendering, space scenes got mountains and a white ground skirt (aa04 5 -> 4). Dark, starfield or fogless scenes now
+  get a sky only: aa04 back to 5. The UV retint makes snow themes actually snow, but aa05 turned into a white-out
+  (3.0); snow ground toned down and foliage keeps some green. Judges' standing complaints: models (2-4 outside the cast
+  hero), world density, lighting. Next: judge notes into the look pass (D6), denser brief-driven dressing via the shop.

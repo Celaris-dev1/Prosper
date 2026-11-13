@@ -36,7 +36,7 @@ function skyDome(top, horizon) {
 // A themed world also needs themed ground: grass-green surfaces (the templates' default terrain and foliage) move to the
 // theme's ground colour, big surfaces fully, small ones (leaves, bushes) part way so they read as dusted. Covers plain
 // material colours and vertex-coloured terrain. window.__prosperTheme reports what was changed.
-const THEME_GROUND = { snow: 0xeef3fa, desert: 0xd8b77a, night: 0x2a3348, space: 0x3a3f52, neon: 0x1b1238, noir: 0x2a2a2e, pastel: 0xbfe3c9 };
+const THEME_GROUND = { snow: 0xd3dde9, desert: 0xd8b77a, night: 0x2a3348, space: 0x3a3f52, neon: 0x1b1238, noir: 0x2a2a2e, pastel: 0xbfe3c9 };
 const isGreen = (r, g, b) => g > r * 1.15 && g > b * 1.15;
 const _texGreen = new WeakMap();
 function greenTexture(tex) {
@@ -123,7 +123,7 @@ function retintGreens(scene, ground) {
         }
       }
       if (!mat.color || mat.userData.__themed || !isGreen(mat.color.r, mat.color.g, mat.color.b)) continue;
-      mat.color.lerp(target, big ? 1 : 0.6); mat.userData.__themed = true; rep.retinted++;
+      mat.color.lerp(target, big ? 1 : 0.35); mat.userData.__themed = true; rep.retinted++;   // foliage keeps some green: value contrast
     }
   });
 }
