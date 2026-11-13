@@ -84,3 +84,9 @@ AA games so far (unattended): **0 / 10**
   Next: (1) a look-override hook so lighting variants can be judged on one build without rebuilding, then search
   presets for lighting >= 7; (2) brief-matched heroes: map the brief's cast onto Kenney's full catalogue (animals,
   characters, vehicles) and the model shop; (3) the Hugging Face token for Hunyuan3D/TRELLIS heroes.
+- 2026-11-13 ~20:40 UTC. Lighting-variant hook (`window.PROSPER_LOOK_OVERRIDE`, `AA_LOOK` in aa_capture,
+  `scripts/aa/look_search.py`). On the platformer, four lighting sets (base, golden hour, crisp day, dusk) all score
+  5.0, lighting 4.5-5: the frame is mostly flat background colour (a blue void under the floating islands, a white fog
+  band above), so the light has almost nothing to land on. The empty backdrop, not the light setting, is the problem.
+  Next: a runtime backdrop (sky dome with gradient, sun disc and clouds; distant mountain or island silhouettes; a cloud
+  sea under floating worlds) so every template's frame is filled with art, then re-run the variants.

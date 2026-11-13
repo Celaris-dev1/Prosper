@@ -24,7 +24,8 @@ const hudShare = () => { const c = document.querySelector('canvas'); if (!c) ret
   await new Promise((r) => srv.listen(0, r)); const port = srv.address().port;
   const browser = await chromium.launch({ headless: true, args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
-  await page.addInitScript(() => { window.PROSPER_LOOK_TIER = 'high'; });   // judge what a GPU player sees, not the software-render fallback
+  await page.addInitScript(() => { window.PROSPER_LOOK_TIER = 'high'; });
+  if (process.env.AA_LOOK) await page.addInitScript((L) => { window.PROSPER_LOOK_OVERRIDE = JSON.parse(L); }, process.env.AA_LOOK);   // lighting variant to judge   // judge what a GPU player sees, not the software-render fallback
   const errors = []; page.on('pageerror', (e) => errors.push('pageerror: ' + String(e.message).slice(0, 300)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 300)); });
   const shot = (n) => page.screenshot({ path: path.join(out, n + '.png') });

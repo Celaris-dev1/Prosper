@@ -82,6 +82,23 @@ function addPasses(game) {
   } catch (e) { console.warn('[polish] grade:', e && e.message); }
 }
 
+// window.PROSPER_LOOK_OVERRIDE (set before load) replaces the lighting the template chose, every frame, so lighting
+// variants can be judged on one build without rebuilding it (scripts/aa/aa_capture.cjs, env AA_LOOK):
+//   { sun: [hex, intensity, [x, y, z]], hemi: [skyHex, groundHex, intensity], fog: [hex, density], background: hex,
+//     exposure: n, grade: { saturation, contrast, vignette } }
+function override(game) {
+  const L = typeof window !== 'undefined' && window.PROSPER_LOOK_OVERRIDE;
+  if (!L) return;
+  const scene = game.scene;
+  if (L.sun && game.sun) { game.sun.color.set(L.sun[0]); game.sun.intensity = L.sun[1]; if (L.sun[2]) game.sun.userData.polishDir = new THREE.Vector3(...L.sun[2]).normalize(); }
+  if (L.hemi) scene.traverse((o) => { if (o.isHemisphereLight) { o.color.set(L.hemi[0]); o.groundColor.set(L.hemi[1]); o.intensity = L.hemi[2]; } });
+  if (L.fog && scene.fog) { scene.fog.color.set(L.fog[0]); if (scene.fog.isFogExp2) scene.fog.density = L.fog[1]; }
+  if (L.background !== undefined && scene.background && scene.background.isColor) scene.background.set(L.background);
+  if (L.exposure && game.renderer) game.renderer.toneMappingExposure = L.exposure;
+  const g = game._polishPasses && game._polishPasses.grade;
+  if (L.grade && g) for (const k of Object.keys(L.grade)) if (g.uniforms[k]) g.uniforms[k].value = L.grade[k];
+}
+
 export function polishTick(game, frame) {
   if (typeof window !== 'undefined' && window.PROSPER_POLISH === false) return;
   const o = opts(game), scene = game.scene, cam = game.camera;
@@ -118,6 +135,7 @@ export function polishTick(game, frame) {
     if (sun.shadow.mapSize.x < 2048 && !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '')) { sun.shadow.mapSize.set(2048, 2048); sun.shadow.map?.dispose(); sun.shadow.map = null; }
   }
   if (frame === 2) addPasses(game);
+  try { override(game); } catch (e) { /* a bad override never breaks the game */ }
   const best = (game.quality || 0) === 0;
   if (game._polishPasses) {
     if (game._polishPasses.ao) game._polishPasses.ao.enabled = best;
