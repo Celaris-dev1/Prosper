@@ -16,7 +16,7 @@ async function main() {
   const game = new Game({
     title: K.title, subtitle: 'Collect the coins. Reach the flag.',
     help: [['WASD / ARROWS', 'move'], ['SPACE', 'jump (hold = higher)'], ['Q / E or right-drag', 'turn the camera'], ['ESC', 'pause']],
-    theme: { accent: K.accent, accent2: K.accent2, bg: '#0a1230' }, bestKey: 'platformer3d', background: LEVELS[0].sky, fog: { color: LEVELS[0].fog, density: 0.012 }, bloom: 0.15,
+    theme: { accent: K.accent, accent2: K.accent2, bg: '#0a1230' }, bestKey: 'platformer3d', background: LEVELS[0].sky, fog: { color: LEVELS[0].fog, density: 0.006 }, bloom: 0.22,
   });
   game.input.bindings.jump = ['Space', 'Pad0'];
   game.input.setTouchButtons([{ label: 'JUMP', action: 'jump' }]);
@@ -29,10 +29,10 @@ async function main() {
   for (const k of Object.keys(sounds)) sounds[k] = AU + sounds[k] + '.ogg';
 await game.boot({ models, sounds });
 
-  const sun = game.addSun({ color: 0xfff3dd, intensity: 2.4, sky: 0xcfe6ff, ground: 0x6b7a55, size: 28, dir: [-0.5, 1, 0.6] });
+  const sun = game.addSun({ color: 0xffd6a0, intensity: 3.2, sky: 0x8fc8ff, ground: 0x7a5a3a, size: 28, dir: [-0.9, 0.7, 0.45] });
   const hero = new Hero(game, { model: 'character-' + K.character });
   game.scene.add(hero.object);
-  const cam = new ChaseCam(game.camera, { distance: 7.5, height: 3.6, lookHeight: 0.6, stiffness: 9, fov: 58 });
+  const cam = new ChaseCam(game.camera, { distance: 5.6, height: 2.6, lookHeight: 0.7, stiffness: 9, fov: 50 });
   const hud = new Hud(game);
   let level = null, li = clamp(K.startLevel - 1, 0, LEVELS.length - 1), levelTime = 0, totalScore = 0, coinsAll = 0;
 

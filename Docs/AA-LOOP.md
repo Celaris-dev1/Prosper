@@ -73,3 +73,14 @@ AA games so far (unattended): **0 / 10**
   Added RGBELoader (three r160) to the vendored addons and `scripts/aa/ph_fetch.py` (Poly Haven models, HDRIs, textures).
   Next: study what the 7-8 indie shots do that the templates do not (light direction and colour, palette, AO, camera,
   density), then change the template runtime's looks and the templates' dressing to match; re-measure.
+- 2026-11-13 ~21:00 UTC. What separates the 7-8 indie shots from ours (side by side): saturated warm palettes, strong
+  value contrast, dense varied content filling the frame, a large readable hero; ours are hazy, pale, sparse, hero small.
+  Tried: stronger grade (saturation 1.28) and dehaze in the runtime, then a hand-tuned platformer seed (closer camera,
+  warm low sun, richer sky, three times the platform dressing). Picture clearly better, score unchanged at 5.0.
+  Brief-match test on the same frames: with the real brief (a fox) models 3-4; with a neutral brief 5-6, overall 6.
+  So the hero not matching the brief costs about one point, and lighting stays at 4-5 whatever we tune globally.
+  Kenney's full CC0 catalogue is downloadable here after all (kenney.nl/download-link/<hex id> returns a signed URL;
+  kenney_fetcher still scrapes the old zip links and needs updating).
+  Next: (1) a look-override hook so lighting variants can be judged on one build without rebuilding, then search
+  presets for lighting >= 7; (2) brief-matched heroes: map the brief's cast onto Kenney's full catalogue (animals,
+  characters, vehicles) and the model shop; (3) the Hugging Face token for Hunyuan3D/TRELLIS heroes.

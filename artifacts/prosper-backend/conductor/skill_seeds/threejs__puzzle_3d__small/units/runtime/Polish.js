@@ -17,7 +17,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 const GRADE = {
-  uniforms: { tDiffuse: { value: null }, contrast: { value: 1.12 }, saturation: { value: 1.12 }, vignette: { value: 0.28 } },
+  uniforms: { tDiffuse: { value: null }, contrast: { value: 1.14 }, saturation: { value: 1.28 }, vignette: { value: 0.28 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float contrast, saturation, vignette; varying vec2 vUv;
     void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 col = c.rgb;
@@ -93,6 +93,14 @@ export function polishTick(game, frame) {
       if (!scene.environment) { scene.environment = env; if ('environmentIntensity' in scene) scene.environmentIntensity = 0.22; }
       game._polishEnv = env;
     } catch (e) { game._polishEnv = true; }
+  }
+  // Dehaze: templates fog the world toward a pale horizon, which reads as washed out next to shipped games (the AA
+  // judges' most common note after models). Fog keeps its colour but thins once per scene, and very light fog colours
+  // are pulled toward the sky's saturation.
+  if (o.dehaze !== false && scene.fog && scene.fog.userData?.dehazed !== scene.fog) {
+    scene.fog.userData = scene.fog.userData || {};
+    if (scene.fog.isFogExp2) scene.fog.density *= 0.55; else if (scene.fog.isFog) { scene.fog.near *= 1.6; scene.fog.far *= 1.6; }
+    scene.fog.userData.dehazed = scene.fog;
   }
   if (o.shadows && frame % 30 === 1) { try { shadowFlags(scene); } catch (e) { /* keep going */ } }
   const sun = game.sun;

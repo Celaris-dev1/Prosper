@@ -15,7 +15,7 @@
 export const HERO = { speed: 5.4, jump: 9.2, gravity: 22, springJump: 15.5, coyote: 0.1, radius: 0.28, height: 0.9, step: 0.32 };
 
 export const LEVELS = [
-  { name: 'MEADOW', theme: 'grass', sky: 0x9fd4ff, fog: 0xcfe8ff, par: 55, steps: [
+  { name: 'MEADOW', theme: 'grass', sky: 0x5fb0f0, fog: 0x9fd0f5, par: 55, steps: [
     { w: 2, d: 2 },
     { gap: 1.6, w: 1, d: 1, coins: 2 }, { gap: 2.0, w: 1, d: 1, coins: 2 }, { gap: 2.2, w: 1, d: 1, dy: 0.5, coins: 3 },
     { gap: 1.0, w: 2, d: 2, dy: 0.5, coins: 3, checkpoint: true },

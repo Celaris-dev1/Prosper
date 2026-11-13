@@ -116,7 +116,7 @@ export class Level {
     // decoration on platforms
     for (const p of this.platforms) {
       if (p.i === 0 || p.moving || p.goal) continue;
-      if (r() > 0.45) { const n = A.model(r() > 0.5 ? 'flowers' : 'rocks', { height: 0.3 }); n.position.set(p.x + (r() - 0.5) * (p.w - 0.8), p.y, p.z + (r() - 0.5) * (p.d - 0.8)); n.rotation.y = r() * 6; this.group.add(n); }
+      for (let k = 0; k < 3; k++) if (r() > 0.25) { const n = A.model(r() > 0.35 ? 'flowers' : 'rocks', { height: 0.3 + r() * 0.2 }); n.position.set(p.x + (r() - 0.5) * (p.w - 0.8), p.y, p.z + (r() - 0.5) * (p.d - 0.8)); n.rotation.y = r() * 6; this.group.add(n); }
     }
   }
 
