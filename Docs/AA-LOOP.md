@@ -116,3 +116,9 @@ AA games so far (unattended): **0 / 10**
   and fell back to slow from-scratch builds; the others lost their sky colour. r3's numbers were measured with
   this bug and do not count. Also: the backdrop no longer nulls the background, and a resubmitted 3D project whose
   stored from-scratch build never played now tries the template path first (aa10 kept resuming its old raw build).
+- 2026-11-13 ~00:10 UTC. r4, first clean 12-brief batch (all fixes, unattended): aa01 5.5, aa02 4.5, aa03 4.0,
+  aa04 5.0, aa05 3.0, aa06 5.0, aa07 4.0, aa08 5.0, aa09 3.0, **aa10 6.0** (lumberjack, now on the survival template
+  with cast models; was a from-scratch build), aa11 5.0, aa12 4.0. Mean 4.5, AA 0/12. Every brief is on a template
+  now. Lowest category everywhere is models (2-3 for everything except the cast hero), then world and lighting.
+  Next: cast more than four models (all characters and props the camera sees), shop-built world dressing, and the
+  judge's notes into the look pass (D6).
