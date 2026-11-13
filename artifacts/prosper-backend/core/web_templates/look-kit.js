@@ -75,7 +75,10 @@ export function installLook(renderer) {
   };
   const passthrough = (scene, camera) => prev(scene, camera);
 
-  const tierFor = (r) => ((r.domElement ? r.domElement.width : 0) >= HIGH_MIN_WIDTH ? 'high' : 'low');
+  // window.PROSPER_LOOK_TIER = 'high' (set before the page loads) keeps shadows and post on whatever the frame rate: a
+  // judge of the picture renders in software at a few fps and would otherwise only ever see the stripped low tier.
+  const forced = () => typeof window !== 'undefined' && window.PROSPER_LOOK_TIER === 'high';
+  const tierFor = (r) => (forced() || (r.domElement ? r.domElement.width : 0) >= HIGH_MIN_WIDTH ? 'high' : 'low');
 
   function prepareScene(r, scene, camera) {
     if (!state.pmrem) state.pmrem = new THREE.PMREMGenerator(r);
@@ -205,7 +208,7 @@ export function installLook(renderer) {
       if (state.frames === 60) state.t60 = now;
       if (state.frames === 150 && state.t60 && state.tier === 'high') {
         const fps = 90000 / Math.max(1, now - state.t60);
-        if (fps < LOW_FPS) dropToLow(renderer);
+        if (fps < LOW_FPS && !forced()) dropToLow(renderer);
       }
       post = state.tier === 'high' && !state.dead;
       if (post) {

@@ -130,7 +130,8 @@ export class Game {
     const fps = this._fpsN / this._fpsAcc;
     this._fpsAcc = 0; this._fpsN = 0;
     this.fps = Math.round(fps);
-    if (fps < 24 && this.quality < QUALITY.length - 1) { this.quality++; this._applyQuality(); }
+    // window.PROSPER_LOOK_TIER = 'high' keeps the best tier: a judge renders in software at a few fps
+    if (fps < 24 && this.quality < QUALITY.length - 1 && window.PROSPER_LOOK_TIER !== 'high') { this.quality++; this._applyQuality(); }
   }
 
   _applyQuality() {
