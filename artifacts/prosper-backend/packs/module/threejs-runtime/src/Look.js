@@ -56,6 +56,37 @@ function greenTexture(tex) {
   _texGreen.set(tex, green);
   return green;
 }
+// The colour a textured mesh actually shows: its texture sampled at the mesh's own UVs (palette atlases such as
+// Kenney's colormap put every colour in one image, so the whole-image average says nothing about one tile).
+const _texPix = new WeakMap();
+function texPixels(tex) {
+  if (_texPix.has(tex)) return _texPix.get(tex);
+  let px = null;
+  try {
+    const img = tex.image;
+    if (img && (img.width || img.videoWidth)) {
+      const w = Math.min(64, img.width || 64), h = Math.min(64, img.height || 64);
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, w, h);
+      px = { w, h, d: cx.getImageData(0, 0, w, h).data, flipY: tex.flipY };
+    }
+  } catch { px = null; }
+  _texPix.set(tex, px);
+  return px;
+}
+export function uvColor(mesh, tex) {
+  const uv = mesh.geometry && mesh.geometry.attributes && mesh.geometry.attributes.uv, px = texPixels(tex);
+  if (!uv || !px) return null;
+  let r = 0, g = 0, b = 0, k = 0;
+  const step = Math.max(1, Math.floor(uv.count / 300));
+  for (let i = 0; i < uv.count; i += step, k++) {
+    let u = uv.getX(i) % 1, v = uv.getY(i) % 1; if (u < 0) u += 1; if (v < 0) v += 1;
+    const x = Math.min(px.w - 1, Math.floor(u * px.w)), y = Math.min(px.h - 1, Math.floor((px.flipY ? 1 - v : v) * px.h));
+    const o = (y * px.w + x) * 4; r += px.d[o]; g += px.d[o + 1]; b += px.d[o + 2];
+  }
+  return k ? new THREE.Color(r / k / 255, g / k / 255, b / k / 255) : null;
+}
+
 function retintGreens(scene, ground) {
   const target = new THREE.Color(ground);
   const rep = (window.__prosperTheme = window.__prosperTheme || { passes: 0, retinted: 0 });
@@ -81,6 +112,15 @@ function retintGreens(scene, ground) {
       if (big && mat.map && !mat.userData.__themed && greenTexture(mat.map)) {
         // a big grass-textured surface (racing verges): a green texture times any colour stays green, so drop it
         mat.map = null; mat.color.copy(target); mat.needsUpdate = true; mat.userData.__themed = true; rep.retinted++; continue;
+      }
+      if (mat.map && !mat.userData.__themed && !m.userData.__uvThemed) {
+        // a tile cut from a palette atlas: green where it is used means grass, so this mesh gets its own plain material
+        m.userData.__uvThemed = true;
+        const uc = uvColor(m, mat.map);
+        if (uc && isGreen(uc.r, uc.g, uc.b)) {
+          const own = mat.clone(); own.map = null; own.color.copy(target).offsetHSL(0, 0, (uc.getHSL(hsl).l - 0.5) * 0.15);
+          own.userData.__themed = true; m.material = own; rep.retinted++; continue;
+        }
       }
       if (!mat.color || mat.userData.__themed || !isGreen(mat.color.r, mat.color.g, mat.color.b)) continue;
       mat.color.lerp(target, big ? 1 : 0.6); mat.userData.__themed = true; rep.retinted++;

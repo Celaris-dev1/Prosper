@@ -7,6 +7,7 @@
 //   - a sea of clouds below a world that floats (nothing under the play area), instead of an empty void.
 // window.PROSPER_BACKDROP = false, or game.polish = { backdrop: false }, turns it off.
 import * as THREE from 'three';
+import { uvColor } from './Look.js';
 
 const SKY_VS = `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }`;
 const NOISE = `
@@ -174,7 +175,8 @@ function groundColor(scene) {
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
     b.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld).getSize(s);
     if (s.y > Math.max(s.x, s.z) * 0.25) return;
-    const n = o.isInstancedMesh ? o.count : 1, k = m.color.getHex();
+    const uc = m.map ? uvColor(o, m.map) : null;
+    const n = o.isInstancedMesh ? o.count : 1, k = (uc ? uc.multiply(m.color) : m.color).getHex();
     tot.set(k, (tot.get(k) || 0) + s.x * s.z * n);
   });
   let best = 0, hex = null;

@@ -97,3 +97,11 @@ AA games so far (unattended): **0 / 10**
   `Assets.model`, with a procedural limb/tail animator for shop models). aa01 got a fox, spinning log, beetle and coin:
   5.0 -> 5.5 (Kimi 6, models 5). aa07 (dungeon) 4.0, dark and empty. Next: dungeon look, judge feedback into the
   look pass (D6), full 12-brief batch with casting on.
+- 2026-11-13 ~22:00 UTC. First 12-brief batch with casting (cast12): mean 4.4, best aa01 6.0/6.0 (fox hero), 0/12 AA.
+  Two briefs had no template (underwater explorer, third-person shooter) and fell back to from-scratch builds scoring
+  2-3. Added a nearest-template fallback (a model picks the closest template to retheme): 2.0 -> 5.0 and 3.0 -> 4.0.
+  **Found a measurement bug that hid every runtime look change:** the AA capture renders in software at about one
+  frame per second, and the backdrop (frame 20) and the shadow flags (frames 1 and 31) were gated on frame counts, so
+  most judged frames were taken before they ran. Both now wait on time. Also: the tower-defense board is cut from
+  Kenney's palette atlas (white material, colour in the texture), so the snow theme's grass retint and the ground skirt
+  saw "white" and did nothing; added UV-sampled mesh colours (`Look.uvColor`). Batch r3 (all fixes but the last) running.
