@@ -122,3 +122,9 @@ AA games so far (unattended): **0 / 10**
   now. Lowest category everywhere is models (2-3 for everything except the cast hero), then world and lighting.
   Next: cast more than four models (all characters and props the camera sees), shop-built world dressing, and the
   judge's notes into the look pass (D6).
+- 2026-11-14 ~00:20 UTC. Casting widened to 7 models including props the brief names (chest, gate, windmill): noise
+  level (aa01 6.0, aa12 4.5). Dark themes only recoloured sky and fog, so "torch-lit dungeon" (theme night) rendered as
+  a bright lavender showroom: near-white stone under ten overlapping torches. Dark themes (night, noir, neon, space,
+  dusk) now dim the template's daylight (hemisphere, ambient, sun; torches untouched) and darken the albedo of floor and
+  wall pieces, so light pools around torches. aa07 4.0 -> 4.5 (art direction 4 -> 5). Two bugs on the way: the size
+  threshold missed 1-unit tiles, and three's default emissiveIntensity of 1 made every material count as glowing.

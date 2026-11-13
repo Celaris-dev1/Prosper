@@ -136,15 +136,15 @@ CAST_PROMPT = """Game brief:
 The template's model files (names say what they are): {assets}
 
 Pick at most {n} of these files whose look must change to match the brief: the player character first, then enemies or
-hazards the brief names, then a pickup if the brief names one. Do not pick terrain, blocks, platforms, trees, rocks or
-other scenery, and do not pick a file whose generic look already fits the brief. For each, describe the replacement
+hazards the brief names, then pickups, then props and landmarks the brief names (a sawmill, a castle gate, a windmill,
+a chest). Never pick ground, blocks, path or platform tiles, and do not pick a file whose generic look already fits. For each, describe the replacement
 the way the brief imagines it (species, outfit, colours, silhouette).
 JSON: {{"palette": {{"primary":"#hex","secondary":"#hex","accent":"#hex","dark":"#hex","light":"#hex"}},
 "cast": [{{"asset": "<one of the file names>", "name": "snake_case", "what": "one sentence: what it is and looks like",
-"role": "player|enemy|pickup|goal|vehicle", "height": 1.0}}]}}"""
+"role": "player|enemy|pickup|goal|vehicle|prop", "height": 1.0}}]}}"""
 
 
-def cast_plan(brief: str, assets: list, ask: Ask = _ask, n: int = 4) -> Optional[Dict[str, Any]]:
+def cast_plan(brief: str, assets: list, ask: Ask = _ask, n: int = 7) -> Optional[Dict[str, Any]]:
     """Which template models to replace with shop models, as a plan run() accepts plus `cast` {asset: model name}."""
     d = _json(ask(CAST_SYSTEM, CAST_PROMPT.format(brief=brief.strip()[:3000], assets=", ".join(assets[:80]), n=n), (), 2500))
     if not d:

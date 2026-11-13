@@ -182,6 +182,12 @@ export function applyLook(game, name = 'day', over = {}) {
 // (objects spawned later included).
 const _sky = new THREE.Color(), _fog = new THREE.Color();
 let _lastTint = -1e9;
+const _darker = new WeakMap();
+function darker(m, k) {
+  if (!m || !m.color || (m.emissive && m.emissive.getHex() !== 0 && m.emissiveIntensity > 0)) return m;   // glowing things stay bright
+  if (!_darker.has(m)) { const d = m.clone(); d.color.multiplyScalar(Math.max(0.35, Math.sqrt(k))); _darker.set(m, d); }
+  return _darker.get(m);
+}
 export function themeTick(game, frame) {
   const theme = pageTheme();
   if (!theme) return;
@@ -191,4 +197,29 @@ export function themeTick(game, frame) {
   if (scene.fog && scene.fog.color) scene.fog.color.lerp(_fog, 0.65);
   const now = performance.now();
   if (THEME_GROUND[theme] && now - _lastTint > 1000) { _lastTint = now; retintGreens(scene, THEME_GROUND[theme]); }
+  // Dark themes: the template's own daylight (hemisphere, ambient, sun) would light a "torch-lit dungeon" like a
+  // showroom. Each such light is dimmed once; point and spot lights (torches, lamps, muzzle flashes) keep full strength
+  // so they carry the scene. A template that sets its light every frame simply overrides this.
+  const DIM = { night: 0.22, noir: 0.4, neon: 0.35, space: 0.6, dusk: 0.75 }[theme];
+  if (DIM) {
+    scene.traverse((o) => {
+      if (!o.isLight || o.userData.look || o.userData.__dimmed || o.isPointLight || o.isSpotLight) return;
+      o.userData.__dimmed = true; o.intensity *= DIM;
+    });
+    // ...and pale stone or tiles under many torches still read as a lit showroom: large surfaces (floor and wall pieces,
+    // at least a tile wide) get a darker albedo once, so light falls off into shadow between the torches
+    if (now - (game._dimT || 0) > 1000) {
+      game._dimT = now;
+      const bx = new THREE.Box3(), sz = new THREE.Vector3();
+      scene.traverse((o) => {
+        if (!o.isMesh || o.userData.look || o.userData.backdrop || o.userData.__albedo) return;
+        o.userData.__albedo = true;
+        bx.setFromObject(o).getSize(sz);
+        if (Math.max(sz.x, sz.z) < 0.9) return;   // tiles are 1 unit, characters about 0.6
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        o.material = Array.isArray(o.material) ? mats.map((m) => darker(m, DIM)) : darker(o.material, DIM);
+      });
+    }
+    if ('environmentIntensity' in scene && !scene.userData.__envDimmed && scene.environment) { scene.userData.__envDimmed = true; scene.environmentIntensity *= DIM; }
+  }
 }
