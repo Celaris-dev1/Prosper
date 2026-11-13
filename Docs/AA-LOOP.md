@@ -62,3 +62,14 @@ AA games so far (unattended): **0 / 10**
   npm. GitHub (KayKit, Khronos samples) is blocked from here.
   Next: (1) HDRI sky + PBR ground + Poly Haven nature scatter on a template, measure world/lighting; (2) hero models:
   model shop v2 against the anchored scale, and Hunyuan3D-2 through its Hugging Face Space if it answers without a GPU here.
+- 2026-11-13 ~20:30 UTC. **Bar validated on shipped games** (Steam store screenshots, same two judges, same prompt):
+  Hot Wheels Unleashed 8/9, LEGO 2K Drive 8/9, Spyro Reignited 9/9, Trine 4 9/9 (AA); Astroneer 7/8, A Short Hike 7/7,
+  Islanders 7/8, TABS 8/8 (indie). So 7.5 sits between good indie and AA, and simple low-poly games (Islanders, TABS)
+  reach it: polygon count is not what holds Prosper at 5. Upper-bound test with Poly Haven (HDRI sky, PBR asphalt and
+  forest ground, photoscanned boulders, ferns, grass) around a Kenney car scored 4/4: photoreal world plus toy car reads
+  as no art direction, and noon light as flat. Realistic CC0 scans are not a shortcut unless every model is realistic.
+  Hunyuan3D-2, Hunyuan3D-2.1, TRELLIS, TripoSG, Stable Fast 3D Spaces are up, but anonymous calls hit the ZeroGPU quota
+  at once: **a free Hugging Face token (read scope) would unlock open text/image-to-3D models** for hero assets.
+  Added RGBELoader (three r160) to the vendored addons and `scripts/aa/ph_fetch.py` (Poly Haven models, HDRIs, textures).
+  Next: study what the 7-8 indie shots do that the templates do not (light direction and colour, palette, AO, camera,
+  density), then change the template runtime's looks and the templates' dressing to match; re-measure.
