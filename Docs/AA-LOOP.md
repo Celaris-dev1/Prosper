@@ -110,3 +110,9 @@ AA games so far (unattended): **0 / 10**
   get a sky only: aa04 back to 5. The UV retint makes snow themes actually snow, but aa05 turned into a white-out
   (3.0); snow ground toned down and foliage keeps some green. Judges' standing complaints: models (2-4 outside the cast
   hero), world density, lighting. Next: judge notes into the look pass (D6), denser brief-driven dressing via the shop.
+- 2026-11-13 ~23:20 UTC. **Regression found and fixed:** a one-line edit in ebf6087 (exposing the game for tools)
+  turned the template runtime's `scene.background = ...` into a comment, so every template since then started with no
+  background colour. Templates that tint the background every frame (survival's day/night) crashed in the play gate
+  and fell back to slow from-scratch builds; the others lost their sky colour. r3's numbers were measured with
+  this bug and do not count. Also: the backdrop no longer nulls the background, and a resubmitted 3D project whose
+  stored from-scratch build never played now tries the template path first (aa10 kept resuming its old raw build).

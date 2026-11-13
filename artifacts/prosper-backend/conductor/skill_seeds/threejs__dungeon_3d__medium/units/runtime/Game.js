@@ -40,7 +40,8 @@ export class Game {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     document.body.style.cssText = 'margin:0;overflow:hidden;background:#000;touch-action:none';
     document.body.appendChild(renderer.domElement);
-    this.scene = new THREE.Scene(); this.scene.name = 'game'; globalThis.__prosperGame = this;   // for tools (scripts/aa) and debugging this.scene.background = new THREE.Color(background);
+    this.scene = new THREE.Scene(); this.scene.name = 'game'; this.scene.background = new THREE.Color(background);
+    globalThis.__prosperGame = this;   // for tools (scripts/aa) and debugging
     if (fog) this.scene.fog = new THREE.FogExp2(fog.color, fog.density);
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 600);
     this.clock = new THREE.Clock();
