@@ -304,6 +304,8 @@ def build(spec: Any, workspace: Path, store: Any = None, ask=None, gate_fn=None)
     if not eng:
         return None
     seed = _user_seed(eng, spec.genre or "", text) or (match_seed(eng, spec.genre or "", text) if enabled_for(eng) else None)
+    if not seed and eng == "threejs" and enabled_for(eng):
+        seed = _nearest_seed(spec.genre or "", text)
     if not seed:
         return None
     fam = seed.name.split("__")[1] if seed.name.count("__") >= 2 else (spec.genre or "user")
@@ -326,6 +328,31 @@ def build(spec: Any, workspace: Path, store: Any = None, ask=None, gate_fn=None)
         return None
     _event(store, spec.id, "build.completed", {"results": 0, "failed": 0, "template": seed.name})
     return v
+
+
+def _nearest_seed(genre: str, text: str) -> Optional[Path]:
+    """No 3D template names this genre: let a model pick the closest one to retheme (an underwater explorer plays
+    like a flight game, a third-person shooter like an arena shooter). A themed template scores far above a build
+    written from scratch on the AA bar (4-6 against 2-3), so a near fit beats none. None when nothing is close."""
+    fams = sorted({d.name.split("__")[1] for d in seeds_dir().glob("threejs__*__*") if _gated(d)})
+    if not fams:
+        return None
+    try:
+        from conductor import model_shop as ms
+        out = ms._ask("You map a game brief to the closest existing 3D game template. Reply with one JSON object only.",
+                      f"Brief (genre label: {genre}):\n{text[:2000]}\n\nTemplates: {', '.join(fams)}\n\n"
+                      "Pick the template whose core controls and loop are closest (movement style, camera, goal), "
+                      "so retheming its look and models gives this game. If none is close, pick \"none\".\n"
+                      'JSON: {"template": "<name or none>", "why": "short"}', (), 600)
+        d = ms._json(out) or {}
+    except Exception as e:
+        print(f"[template-first] nearest template: {type(e).__name__}: {e}")
+        return None
+    fam = d.get("template")
+    if fam not in fams:
+        return None
+    print(f"[template-first] no template for {genre!r}; nearest is {fam} ({str(d.get('why', ''))[:80]})")
+    return match_seed("threejs", fam, text)
 
 
 def _cast(units: Path, pdir: Path, brief: str, store: Any, pid: str) -> None:

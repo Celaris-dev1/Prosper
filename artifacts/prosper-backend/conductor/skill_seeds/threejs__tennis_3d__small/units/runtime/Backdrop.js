@@ -98,7 +98,12 @@ export function backdropTick(game, frame) {
     if (st.ring) { st.ring.position.x = cam.position.x; st.ring.position.z = cam.position.z; }
     return;
   }
-  if (frame < 20 || frame % 20) return;          // wait until the template has built its level
+  // wait until the template has built its level: about a second of play, counted in time, not frames (a slow
+  // machine can run under 10 frames a second and must not go without a sky)
+  const now = performance.now();
+  if (!game._bdT0) game._bdT0 = now;
+  if (frame < 3 || now - game._bdT0 < 900 || now - (game._bdLast || 0) < 400) return;
+  game._bdLast = now;
   const voids = voidFloors(scene); voids.forEach((v) => { v.userData.voidFloor = true; });
   const box = worldBox(scene);
   if (!box) return;
@@ -144,6 +149,35 @@ export function backdropTick(game, frame) {
       vertexShader: SEA_VS, fragmentShader: SEA_FS, fog: false }));
     sea.rotation.x = -Math.PI / 2; sea.position.y = box.min.y - 12; sea.userData.backdrop = true; sea.frustumCulled = false;
     scene.add(sea); st2.sea = sea;
+  } else if (!floats(scene, box)) {
+    // A board or arena that ends in nothing (tower defense, arena, golf): carry its ground out to the horizon in the
+    // colour of its largest flat surface, a little darker, so the frame shows land, not grey void past the edge.
+    const g = groundColor(scene);
+    if (g) {
+      const skirt = new THREE.Mesh(new THREE.PlaneGeometry(far * 2.2, far * 2.2),
+        new THREE.MeshStandardMaterial({ color: g.multiplyScalar(0.82), roughness: 1, metalness: 0 }));
+      skirt.rotation.x = -Math.PI / 2; skirt.position.y = box.min.y - 0.06; skirt.receiveShadow = true;
+      skirt.userData.backdrop = true; skirt.userData.lookSkip = true; skirt.frustumCulled = false;
+      scene.add(skirt); st2.skirt = skirt;
+    }
   }
   game._backdrop = st2;
+}
+
+function groundColor(scene) {
+  // the colour covering the most flat area (boards are often many small tiles, so areas add up per colour)
+  const tot = new Map(); const b = new THREE.Box3(), s = new THREE.Vector3();
+  scene.traverse((o) => {
+    if (!o.isMesh || o.userData.backdrop || !o.geometry) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (!m || !m.color) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    b.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld).getSize(s);
+    if (s.y > Math.max(s.x, s.z) * 0.25) return;
+    const n = o.isInstancedMesh ? o.count : 1, k = m.color.getHex();
+    tot.set(k, (tot.get(k) || 0) + s.x * s.z * n);
+  });
+  let best = 0, hex = null;
+  for (const [k, a] of tot) if (a > best) { best = a; hex = k; }
+  return best > 25 ? new THREE.Color(hex) : null;
 }

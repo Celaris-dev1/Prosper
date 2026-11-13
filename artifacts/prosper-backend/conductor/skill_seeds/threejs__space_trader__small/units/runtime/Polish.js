@@ -120,7 +120,7 @@ export function polishTick(game, frame) {
     if (scene.fog.isFogExp2) scene.fog.density *= 0.55; else if (scene.fog.isFog) { scene.fog.near *= 1.6; scene.fog.far *= 1.6; }
     scene.fog.userData.dehazed = scene.fog;
   }
-  if (o.shadows && frame % 30 === 1) { try { shadowFlags(scene); } catch (e) { /* keep going */ } }
+  if (o.shadows && (frame % 30 === 1 || (frame < 60 && frame % 4 === 0))) { try { shadowFlags(scene); } catch (e) { /* keep going */ } }
   const sun = game.sun;
   if (o.follow && sun && sun.isDirectionalLight) {
     if (!sun.userData.polishDir) { sun.userData.polishDir = sun.position.clone().normalize(); sun.userData.polishDist = Math.max(30, sun.position.length()); }
