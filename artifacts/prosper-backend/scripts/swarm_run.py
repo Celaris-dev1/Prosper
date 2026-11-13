@@ -108,7 +108,7 @@ def main() -> None:
                                     "failed": sum(1 for v in done if v["outcome"] != "passed"),
                                     "in_flight": len(st) - len(done), "at": time.strftime("%H:%M:%S")}))
     from concurrent.futures import ThreadPoolExecutor
-    pool, pending = ThreadPoolExecutor(10), {}
+    pool, pending, asked = ThreadPoolExecutor(10), {}, {}
     while True:
         running = [i for i, v in st.items() if not v.get("outcome")]
         for i in running:
@@ -125,6 +125,7 @@ def main() -> None:
         draining = sp.with_name("drain").exists()      # touch <state dir>/drain to let builds in flight finish without starting new ones (e.g. before a server restart)
         want = [] if draining else [n for n in range(len(specs)) if str(n) not in st and n not in pending and allowed(n)][: max(0, a.parallel - len(running) - len(pending))]
         for n in want:
+            asked[n] = time.time()     # before the request: a template build finishes inside the request, so its events predate the reply
             pending[n] = pool.submit(api_start, specs[n])
         for n, fut in list(pending.items()):
             if not fut.done():
@@ -136,7 +137,7 @@ def main() -> None:
                 print("submit failed:", n, e, flush=True)
                 time.sleep(5)
                 continue
-            st[str(n)] = {"pid": pid, "title": specs[n]["title"], "family": specs[n].get("_family"), "size": specs[n].get("_size"), "submitted": time.time()}
+            st[str(n)] = {"pid": pid, "title": specs[n]["title"], "family": specs[n].get("_family"), "size": specs[n].get("_size"), "submitted": asked.pop(n, time.time())}
             running.append(str(n))
             print(time.strftime("%H:%M:%S"), f"#{n} submitted", pid, specs[n]["title"], flush=True)
             save()

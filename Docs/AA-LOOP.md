@@ -49,3 +49,16 @@ AA games so far (unattended): **0 / 10**
   rendering both the look kit (fps < 10) and the template runtime (fps < 24) step down to the low tier, so every judged
   frame so far had no shadows and no post; added `window.PROSPER_LOOK_TIER = 'high'` to keep the high tier for judging
   (look-kit.js, threejs-runtime Game.js and its 92 seed copies). Calibrated: all current builds about 5/10, bar 7.5.
+- 2026-11-13 ~19:45 UTC. Test set of 12 briefs (`scripts/aa/briefs.json`) and `scripts/aa/aa_batch.py` (runs the pipeline
+  unattended, then the AA bar; results in /workspace/aa/results.jsonl). Fixed `swarm_run.py`: the submit time was taken
+  after the request returned, but a template build finishes inside the request, so its events looked older than the
+  submission and the run never counted as finished. Batch r1 (aa01-aa04, default path = three.js templates): 4/4
+  playable in about 35 s each, AA 0/4, scores 4.5-5.0. Runtime polish (`threejs-runtime/src/Polish.js`: sun and shadow
+  box follow the camera focus, every opaque mesh casts shadows, environment map, GTAO, grade pass) made shadows visible
+  but did not move the score; the first version washed the picture out (environment light 0.55, now 0.22). Judges
+  still rank models lowest (3-4: Kenney low-poly reads as jam-level) then world and lighting.
+  Reachable open-source sources from this container: Poly Haven (522 CC0 PBR models, HDRIs, textures), ambientCG,
+  Quaternius site (downloads via Patreon/Drive, not scriptable), itch.io pages, Hugging Face (Hunyuan3D-2 Space),
+  npm. GitHub (KayKit, Khronos samples) is blocked from here.
+  Next: (1) HDRI sky + PBR ground + Poly Haven nature scatter on a template, measure world/lighting; (2) hero models:
+  model shop v2 against the anchored scale, and Hunyuan3D-2 through its Hugging Face Space if it answers without a GPU here.
