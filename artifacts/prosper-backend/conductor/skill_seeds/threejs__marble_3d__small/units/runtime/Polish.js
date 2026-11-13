@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { backdropTick } from './Backdrop.js';
 
 const GRADE = {
   uniforms: { tDiffuse: { value: null }, contrast: { value: 1.14 }, saturation: { value: 1.28 }, vignette: { value: 0.28 } },
@@ -136,6 +137,7 @@ export function polishTick(game, frame) {
   }
   if (frame === 2) addPasses(game);
   try { override(game); } catch (e) { /* a bad override never breaks the game */ }
+  try { backdropTick(game, frame); } catch (e) { if (!game._bdWarned) { game._bdWarned = true; console.warn('[backdrop]', e && e.message); } }
   const best = (game.quality || 0) === 0;
   if (game._polishPasses) {
     if (game._polishPasses.ao) game._polishPasses.ao.enabled = best;

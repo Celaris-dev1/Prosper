@@ -312,6 +312,8 @@ def build(spec: Any, workspace: Path, store: Any = None, ask=None, gate_fn=None)
     _event(store, spec.id, "build.started", {"title": spec.title, "unit_count": 0, "template": seed.name})
     units, values = materialize(seed, pdir, spec.title, text, ask=ask)
     _event(store, spec.id, "template.applied", {"template": seed.name, "knobs": values})
+    if eng == "threejs":
+        _cast(units, pdir, text, store, spec.id)
     platform = "threejs" if eng == "threejs" else "phaser+js"
     try:
         v = (gate_fn or gate)(units, platform, fam, spec.id)
@@ -324,6 +326,34 @@ def build(spec: Any, workspace: Path, store: Any = None, ask=None, gate_fn=None)
         return None
     _event(store, spec.id, "build.completed", {"results": 0, "failed": 0, "template": seed.name})
     return v
+
+
+def _cast(units: Path, pdir: Path, brief: str, store: Any, pid: str) -> None:
+    """Replace the template's generic hero, enemies and pickup with models the shop builds for this brief.
+    Off unless the model shop is on; any failure leaves the template's own models in place."""
+    try:
+        from conductor import model_shop as ms
+        if not ms.enabled():
+            return
+        names = sorted({p.stem for p in units.rglob("*.glb")})
+        if not names:
+            return
+        p = ms.cast_plan(brief, names)
+        if not p:
+            return
+        man = ms.run(brief, pdir, preset=p)
+        made = {m["name"] for m in (man or {}).get("models", [])}
+        cast = {a: n for a, n in p["cast"].items() if n in made}
+        if not cast:
+            return
+        man["cast"] = cast
+        (ms.shop_dir(pdir) / "manifest.json").write_text(__import__("json").dumps(man, indent=1), encoding="utf-8")
+        ms.inject(units, pdir)
+        ms.inject_cast(units, cast)
+        print(f"[template-first] {pid}: cast {cast}")
+        _event(store, pid, "template.cast", {"cast": cast})
+    except Exception as e:
+        print(f"[template-first] {pid}: cast skipped: {type(e).__name__}: {e}")
 
 
 def _event(store: Any, pid: str, kind: str, payload: Dict[str, Any]) -> None:

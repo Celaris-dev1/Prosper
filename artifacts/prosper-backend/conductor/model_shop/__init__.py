@@ -126,6 +126,64 @@ def plan(brief: str, ask: Ask = _ask, lo: int = 4, hi: int = MAX_MODELS) -> Opti
     return {"palette": pal, "models": models[:hi], "world": {"setting": str(world.get("setting", ""))[:80], "scenery": scenery[:4]}}
 
 
+# ── 1b. casting for a template ─────────────────────────────────────────────────
+CAST_SYSTEM = ("You cast a game made from a template. The template ships generic models; the brief asks for specific "
+               "characters and things. You decide which template models must be replaced so the game shows what the brief "
+               "describes. Reply with one JSON object only.")
+CAST_PROMPT = """Game brief:
+{brief}
+
+The template's model files (names say what they are): {assets}
+
+Pick at most {n} of these files whose look must change to match the brief: the player character first, then enemies or
+hazards the brief names, then a pickup if the brief names one. Do not pick terrain, blocks, platforms, trees, rocks or
+other scenery, and do not pick a file whose generic look already fits the brief. For each, describe the replacement
+the way the brief imagines it (species, outfit, colours, silhouette).
+JSON: {{"palette": {{"primary":"#hex","secondary":"#hex","accent":"#hex","dark":"#hex","light":"#hex"}},
+"cast": [{{"asset": "<one of the file names>", "name": "snake_case", "what": "one sentence: what it is and looks like",
+"role": "player|enemy|pickup|goal|vehicle", "height": 1.0}}]}}"""
+
+
+def cast_plan(brief: str, assets: list, ask: Ask = _ask, n: int = 4) -> Optional[Dict[str, Any]]:
+    """Which template models to replace with shop models, as a plan run() accepts plus `cast` {asset: model name}."""
+    d = _json(ask(CAST_SYSTEM, CAST_PROMPT.format(brief=brief.strip()[:3000], assets=", ".join(assets[:80]), n=n), (), 2500))
+    if not d:
+        return None
+    pal = {k: v for k, v in (d.get("palette") or {}).items() if isinstance(v, str) and _HEX.match(v)}
+    models, cast, seen = [], {}, set()
+    for c in d.get("cast") or []:
+        if not isinstance(c, dict) or c.get("asset") not in assets:
+            continue
+        nm = slug(str(c.get("name", "")))
+        if not nm or nm in seen:
+            continue
+        try:
+            h = min(20.0, max(0.1, float(c.get("height", 1.0))))
+        except (TypeError, ValueError):
+            h = 1.0
+        seen.add(nm)
+        models.append({"name": nm, "what": str(c.get("what", nm))[:240], "role": str(c.get("role", "prop"))[:16], "height": round(h, 2)})
+        cast[c["asset"]] = nm
+    if not models:
+        return None
+    return {"palette": pal, "models": models[:n], "world": {"setting": "", "scenery": []}, "cast": cast}
+
+
+def inject_cast(units_dir: Path, cast: Dict[str, str]) -> bool:
+    """Name the cast for the template runtime (Assets.model reads window.PROSPER_CAST), ahead of every module script."""
+    index = Path(units_dir) / "index.html"
+    if not cast or not index.is_file():
+        return False
+    html = index.read_text(encoding="utf-8", errors="replace")
+    tag = "<script>window.PROSPER_CAST = " + json.dumps(cast) + ";</script>"
+    html = re.sub(r"<script>window\.PROSPER_CAST = .*?;</script>\s*", "", html)
+    m = re.search(r"<script\b[^>]*type=\"module\"[^>]*>", html)
+    if not m:
+        return False
+    index.write_text(html[:m.start()] + tag + "\n  " + html[m.start():], encoding="utf-8")
+    return True
+
+
 # ── 2. one model ──────────────────────────────────────────────────────────────
 MAKE_SYSTEM = ("You are a low-poly 3D modeller who writes three.js. You build ONE object from primitives so that its "
                "silhouette is recognisable at a glance. Reply with one ```js code block and nothing else.")
@@ -238,7 +296,7 @@ def _structural(rec: Dict[str, Any], m: Dict[str, Any]) -> List[str]:
 
 # ── the whole job ─────────────────────────────────────────────────────────────
 def run(brief: str, project_dir: Path, ask: Ask = _ask, render_fn: Callable[[Path], Dict[str, Dict[str, Any]]] = render,
-        workers: int = 4) -> Optional[Dict[str, Any]]:
+        workers: int = 4, preset: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """Plan, make, look, revise once. Writes <project>/model_shop/{plan.json, models/*.js, shots/*.png, manifest.json}
     and returns the manifest ({palette, world, models: [{name, what, role, height, score, parts}]}), or None."""
     if not enabled():
@@ -249,7 +307,7 @@ def run(brief: str, project_dir: Path, ask: Ask = _ask, render_fn: Callable[[Pat
             return json.loads((work / "manifest.json").read_text(encoding="utf-8"))
         except ValueError:
             pass
-    p = plan(brief, ask)
+    p = preset or plan(brief, ask)
     if not p:
         return None
     (work / "models").mkdir(parents=True, exist_ok=True)
@@ -371,6 +429,8 @@ def inject(units_dir: Path, project_dir: Optional[Path] = None) -> bool:
     table = "const FACTORIES = {" + ", ".join(f"{json.dumps(n)}: m{i}" for i, n in enumerate(names)) + "};\n"
     cfg = f"const META = {json.dumps(meta)};\nconst WORLD = {json.dumps(man.get('world') or {})};\nconst PALETTE = {json.dumps(man.get('palette') or {})};\n"
     (units_dir / "prosper" / "models.js").write_text(head + table + cfg + RUNTIME.read_text(encoding="utf-8"), encoding="utf-8")
+    if man.get("cast"):
+        inject_cast(units_dir, man["cast"])
     html = index.read_text(encoding="utf-8", errors="replace")
     if _TAG in html:
         return True

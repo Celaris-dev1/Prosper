@@ -6,6 +6,35 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
+// A cast model (built from parts by the model shop) has no clips: its named parts (legs, arms, tail, head, wheels) are
+// swung by the animation name the template asks for, so a hero still runs, idles and jumps.
+function procedural(holder) {
+  const P = holder.userData.parts || {}, rest = new Map();
+  for (const [k, o] of Object.entries(P)) if (o && o.rotation) rest.set(k, o.rotation.clone());
+  const inner = holder.children[0], baseY = inner ? inner.position.y : 0;
+  let mode = 'idle', t = 0;
+  const side = (k) => (/l(eft)?$|_l\b|left|fl|bl/i.test(k) ? 1 : /r(ight)?$|_r\b|right|fr|br/i.test(k) ? -1 : 0);
+  return {
+    mixer: null, names: ['idle', 'walk', 'run', 'jump', 'fall'],
+    play(name) { mode = String(name || 'idle').toLowerCase(); return true; },
+    update(dt) {
+      t += dt;
+      const run = /run|sprint/.test(mode), walk = run || /walk|move/.test(mode), air = /jump|fall|air/.test(mode);
+      const sp = run ? 13 : 8, amp = run ? 0.75 : walk ? 0.45 : 0;
+      for (const [k, o] of Object.entries(P)) {
+        const r = rest.get(k); if (!r) continue; const s = side(k) || 1;
+        if (/leg|foot|thigh|paw/i.test(k)) o.rotation.x = r.x + (air ? -0.6 : Math.sin(t * sp) * amp * s * (/back|hind|b[lr]/i.test(k) ? -1 : 1));
+        else if (/arm|hand|wing/i.test(k)) o.rotation.x = r.x + (air ? -1.2 : -Math.sin(t * sp) * amp * 0.8 * s);
+        else if (/tail/i.test(k)) o.rotation.y = r.y + Math.sin(t * (walk ? 10 : 3)) * (walk ? 0.5 : 0.25);
+        else if (/head|neck/i.test(k)) o.rotation.x = r.x + Math.sin(t * 2) * 0.05;
+        else if (/wheel/i.test(k)) o.rotation.x += dt * (walk ? 18 : 0);
+        else if (/prop|rotor|fan/i.test(k)) o.rotation.y += dt * 30;
+      }
+      if (inner) inner.position.y = baseY + (walk && !air ? Math.abs(Math.sin(t * sp)) * 0.06 : Math.sin(t * 2) * 0.015);
+    },
+  };
+}
+
 export class Assets {
   constructor(base = '') {
     this.base = base;
@@ -51,6 +80,26 @@ export class Assets {
     const holder = new THREE.Group();
     holder.name = name;
     let obj;
+    // Cast: the pipeline modelled this object for the brief (conductor/model_shop) and named it in window.PROSPER_CAST
+    // ({ templateAssetName: shopModelName }); the template's own file stays as the fallback.
+    const cast = typeof globalThis !== 'undefined' && globalThis.PROSPER_CAST && globalThis.PROSPER_CAST[name];
+    const PM = cast && globalThis.ProsperModels;
+    if (PM && PM.has(cast)) {
+      try {
+        obj = PM.make(cast);
+        const box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3());
+        let k = scale || 1;
+        if (!scale && height) k = height / Math.max(1e-6, size.y);
+        else if (!scale && length) k = length / Math.max(1e-6, Math.max(size.x, size.y, size.z));
+        else if (!scale && g) { const gb = new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()); k = gb.y / Math.max(1e-6, size.y); }
+        obj.scale.multiplyScalar(k);
+        obj.traverse((o) => { if (o.isMesh) { o.castShadow = shadows; o.receiveShadow = shadows; } });
+        holder.add(obj); holder.userData.cast = cast; holder.userData.parts = obj.userData.parts || {};
+        if (body) holder.userData.body = true;
+        holder.userData.animations = [];
+        return holder;
+      } catch (e) { console.warn('[assets] cast ' + name + ' -> ' + cast + ':', e && e.message); obj = undefined; holder.clear(); }
+    }
     if (!g) {
       const s = height || length || 1;
       obj = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), new THREE.MeshStandardMaterial({ color: 0xff00ff, wireframe: true }));
@@ -117,6 +166,7 @@ export class Assets {
   // Animation helper: { mixer, play(name, {loop, fade}) , update(dt) } for a model returned by model().
   animator(holder) {
     const clips = holder.userData.animations || [];
+    if (!clips.length && holder.userData.cast) return procedural(holder);
     const mixer = new THREE.AnimationMixer(holder);
     const actions = new Map(clips.map((c) => [c.name.toLowerCase(), mixer.clipAction(c)]));
     let current = null;

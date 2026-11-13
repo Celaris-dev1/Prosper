@@ -90,3 +90,10 @@ AA games so far (unattended): **0 / 10**
   band above), so the light has almost nothing to land on. The empty backdrop, not the light setting, is the problem.
   Next: a runtime backdrop (sky dome with gradient, sun disc and clouds; distant mountain or island silhouettes; a cloud
   sea under floating worlds) so every template's frame is filled with art, then re-run the variants.
+- 2026-11-13 ~21:40 UTC. Runtime backdrop (`threejs-runtime/src/Backdrop.js`: sky dome with clouds and sun glow, two
+  mountain rings, cloud sea under floating worlds): frames full of art, score still 5.0 on three variants. Then **casting**:
+  for a template build the model shop now picks up to four template models the brief changes (hero, named enemies,
+  pickup; `model_shop.cast_plan`), builds them, and the runtime swaps them in (`window.PROSPER_CAST`, read by
+  `Assets.model`, with a procedural limb/tail animator for shop models). aa01 got a fox, spinning log, beetle and coin:
+  5.0 -> 5.5 (Kimi 6, models 5). aa07 (dungeon) 4.0, dark and empty. Next: dungeon look, judge feedback into the
+  look pass (D6), full 12-brief batch with casting on.
