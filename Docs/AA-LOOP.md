@@ -295,3 +295,9 @@ gradient PMREM) since it is cheap; then pursue asset quality.
   textured .glb, then fit it into a template slot with scripts/assets/swap_fit.py. The order matters: spend the
   daily anonymous allowance on the 3D step first, not on concept art (KayKit renders or the showcase frames can be
   the input images). A free HF read token removes this limit. AA count 0/10.
+
+### 19:14 tick
+- Image-to-3D retry an hour later: TRELLIS still "ZeroGPU quota (120s requested vs. 0s left)" (a single TRELLIS call
+  asks for 120 s, more than the anonymous allowance holds); stable-fast-3d /run_button fails upstream with
+  show_error off (PNG and WebP); stable-point-aware-3d is in BUILD_ERROR. Anonymous image-to-3D is not usable from
+  this container. Blocked on an HF read token. AA count 0/10.
