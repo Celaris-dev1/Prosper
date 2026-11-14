@@ -1,3 +1,4 @@
+import { castInto } from '../runtime/Cast.js';
 import * as THREE from 'three';
 import { glowSprite } from '../fx_system/Effects.js';
 
@@ -36,7 +37,7 @@ export class EnemyAI {
     const n = this.wave + 2;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + Math.random() * 0.4;
-      const d = buildDrone(this.wave >= 3 && i % 2 === 0);
+      const d = castInto('drone', buildDrone(this.wave >= 3 && i % 2 === 0));
       d.group.position.set(Math.cos(a) * 26, 1.7, Math.sin(a) * 26);
       this.scene.add(d.group);
       this.fx.ring(d.group.position, 0xff2e9a, 3.2);        // spawn warning

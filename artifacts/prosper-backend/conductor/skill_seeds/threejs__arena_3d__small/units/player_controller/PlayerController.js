@@ -1,3 +1,4 @@
+import { castInto } from '../runtime/Cast.js';
 import * as THREE from 'three';
 import { glowSprite, glowTexture } from '../fx_system/Effects.js';
 
@@ -44,7 +45,7 @@ export class PlayerController {
   constructor(scene, world, fx) {
     this.world = world; this.scene = scene; this.fx = fx;
     this.group = new THREE.Group(); this.group.name = 'player'; this.group.userData.body = true;
-    this.rig = buildMech(); this.rig.scale.setScalar(1.35); this.group.add(this.rig);
+    this.rig = castInto('mech', buildMech()); this.rig.scale.setScalar(1.35); this.group.add(this.rig);
     const disc = new THREE.Mesh(new THREE.RingGeometry(0.8, 0.95, 40), new THREE.MeshBasicMaterial({ color: 0x27e6ff, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
     disc.rotation.x = -Math.PI / 2; disc.position.y = 0.03; this.group.add(disc); this.disc = disc;
     const blob = new THREE.Mesh(new THREE.CircleGeometry(1.0, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45 }));

@@ -11,3 +11,4 @@ export { AABB, StaticWorld, Mover, Pool, hitXZ } from './Collide.js';
 export { Net, RemoteAvatars } from './Net.js';
 export { LOOKS, LOOK_NAMES, applyLook } from './Look.js';
 export { dress, scatter, groundPlane } from './Props.js';
+export { castInto } from './Cast.js';

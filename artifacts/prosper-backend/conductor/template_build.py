@@ -363,9 +363,17 @@ def _cast(units: Path, pdir: Path, brief: str, store: Any, pid: str) -> None:
         if not ms.enabled():
             return
         names = sorted({p.stem for p in units.rglob("*.glb")})
+        # templates that build characters in code name them in asset_manifest/castable.json (runtime/Cast.js swaps them)
+        castable = {}
+        try:
+            castable = json.loads((units / "asset_manifest" / "castable.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        names += [k for k in castable if k not in names]
         if not names:
             return
-        p = ms.cast_plan(brief, names)
+        roles = "".join(f"\nTemplate character '{k}': {v}" for k, v in castable.items())
+        p = ms.cast_plan(brief + roles, names)
         if not p:
             return
         man = ms.run(brief, pdir, preset=p)

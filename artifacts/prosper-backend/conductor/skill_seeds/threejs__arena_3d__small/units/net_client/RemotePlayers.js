@@ -1,3 +1,4 @@
+import { castInto } from '../runtime/Cast.js';
 import * as THREE from 'three';
 import { buildMech } from '../player_controller/PlayerController.js';
 
@@ -18,7 +19,7 @@ export class RemotePlayers {
       let g = this.ghosts.get(id);
       if (!g) {
         const group = new THREE.Group(); group.name = 'remote_' + r.name; group.userData.body = true;
-        const rig = buildMech(); rig.scale.setScalar(1.35); group.add(rig);
+        const rig = castInto('mech', buildMech()); rig.scale.setScalar(1.35); group.add(rig);
         const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 0.95, 40), new THREE.MeshBasicMaterial({ color: 0xff2e9a, side: THREE.DoubleSide }));
         ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; group.add(ring);
         group.add(nameTag(r.name));

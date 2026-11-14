@@ -215,6 +215,7 @@ export function themeTick(game, frame) {
         if (!o.isMesh || o.userData.look || o.userData.backdrop || o.userData.__albedo) return;
         o.userData.__albedo = true;
         bx.setFromObject(o).getSize(sz);
+        for (let q = o; q; q = q.parent) if (q.userData.cast || q.userData.body || q.userData.castModel) return;   // characters stay readable
         if (Math.max(sz.x, sz.z) < 0.9) return;   // tiles are 1 unit, characters about 0.6
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         o.material = Array.isArray(o.material) ? mats.map((m) => darker(m, DIM)) : darker(o.material, DIM);
