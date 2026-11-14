@@ -7,20 +7,23 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const R = new THREE.WebGLRenderer({ antialias: true }); R.setSize(innerWidth, innerHeight);
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.05;
 document.body.appendChild(R.domElement);
+const pm = new THREE.PMREMGenerator(R);
 const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xcfe0f0, 45, 160);
 const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 400);
 // sky
 const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
   vertexShader: 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   toneMapped: false, fragmentShader: 'varying vec3 p;void main(){float h=p.y;vec3 c=mix(vec3(1.,.8,.6),vec3(.33,.58,.96),smoothstep(-.1,.25,h));c=mix(c,vec3(.16,.38,.82),smoothstep(.45,1.,h));gl_FragColor=vec4(c,1.);}' }));
-scene.add(sky);
+scene.add(sky); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55;
 const sun = new THREE.DirectionalLight(0xffe2b8, 3.6); sun.position.set(-30, 45, 20); sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, far: 150 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
-scene.add(sun, sun.target); scene.add(new THREE.HemisphereLight(0xb4d4ff, 0xc29a6e, 1.4));
+scene.add(sun, sun.target); scene.add(new THREE.HemisphereLight(0xb4d4ff, 0xc29a6e, 0.7));
 // noise
 const hsh = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
 const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g);
@@ -113,7 +116,7 @@ const slime = new THREE.Mesh(new THREE.SphereGeometry(.6, 24, 16), new THREE.Mes
 slime.position.set(3, (groundY(3, -8) ?? 0) + .4, -8); scene.add(slime);
 for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(.1, 10, 8), dark); e.position.set(s * .2, .2, .5); slime.add(e); }
 // post
-const comp = new EffectComposer(R); comp.addPass(new RenderPass(scene, cam)); comp.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .25, .5, .9)); comp.addPass(new OutputPass());
+const comp = new EffectComposer(R); comp.addPass(new RenderPass(scene, cam)); { const ao = new GTAOPass(scene, cam, innerWidth, innerHeight); ao.blendIntensity = 0.9; comp.addPass(ao); } comp.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .25, .5, .9)); comp.addPass(new OutputPass());
 const keys = {}; addEventListener('keydown', (e) => keys[e.code] = true); addEventListener('keyup', (e) => keys[e.code] = false);
 let t0 = performance.now(), vy = 0;
 function frame(now) {

@@ -204,3 +204,8 @@ Finding: hand-built primitive scenes cap at about 6, the same plateau as the pip
 real detailed assets (textured, sculpted models: open 3D generators via an HF token, or larger CC0 packs) and better
 lighting (baked AO / GI-like fill). Next: test lighting ceiling in the showcase (GTAO/SAO pass, env map from a
 gradient PMREM) since it is cheap; then pursue asset quality.
+- v4 (RoomEnvironment PMREM at 0.55 intensity, hemi halved, GTAO): 6.0 / 6.0, but every category rose: art 7.0,
+  models 6.0, world 6.0, lighting 6.0, hud 7.0-7.5, camera 6.5-7.0. The judges round overall to whole numbers, so
+  category gains don't move it until several land together.
+- Runtime already has GTAO and a RoomEnvironment (Polish.js) but the env intensity is 0.22. Next: A/B env 0.55 with
+  halved hemi on aa01/aa10 (cheap), then focus on model quality. AA count 0/10.
