@@ -233,3 +233,15 @@ gradient PMREM) since it is cheap; then pursue asset quality.
   (the browser flow sets what curl misses). Quaternius pack pages load but downloads go via Google Drive (quota).
   HF datasets resolve without a token (Objaverse reachable): a fallback source of stylised models (licences vary).
 - AA count 0/10.
+
+### 14:14 tick: KayKit (CC0) unlocked
+- `scripts/aa/itch_fetch.cjs <itch page> <outDir>` takes a free itch.io download through a headless browser (curl's
+  handshake was refused). Fetched KayKit (CC0, stylised, rigged + animated): Adventurers 2.0, Skeletons 1.1, Forest
+  Nature 1.0, Platformer 1.0, Dungeon 1.0, Prototype Bits 1.1, Mini-Game Variety 1.2: 937 models. Animations ship as
+  shared Rig_Medium clips (Idle_A, Running_A, Jump_*, ...) that bind to every KayKit character by bone name.
+- Showcase v8 (`scripts/aa/showcase`, expects the packs under `kk/`): KayKit knight hero (Idle_A/Running_A),
+  animated skeleton enemies, KayKit trees/bushes/rocks/grass on the sculpted islands. 6.0 (T-pose bug), then
+  6.5 / 6.0 with animations fixed (Kimi 7.0 once). Best showcase so far; art 7.0, world 6.0-6.5, models 6.0.
+- Next: put KayKit into the pipeline: add the packs to the asset store (castable roles: knight/adventurers as player,
+  skeletons as enemies, forest/platformer kits as scenery), retry casting with them, and rebuild aa01/aa10.
+  AA count 0/10.
