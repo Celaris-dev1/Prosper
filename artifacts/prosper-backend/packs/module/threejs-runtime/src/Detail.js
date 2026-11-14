@@ -34,7 +34,9 @@ function candidates(scene) {
     if (!m || m.transparent || m.isShaderMaterial || m.isMeshBasicMaterial) return;
     b.setFromObject(o).getSize(s);
     const area = s.x * s.z;
-    if (area < 1.5 || area > 40000 || s.y > Math.max(s.x, s.z) * 3) return;   // blocks and slabs (Kenney platforms are cubes); not towers
+    if (area < 1.5 || area > 40000) return;
+    const groundName = /block|tile|platform|ground|terrain|floor|island|grass|plain|field/i.test((o.name || '') + ' ' + (o.parent && o.parent.name || ''));
+    if (s.y > Math.max(s.x, s.z) * (groundName ? 1.6 : 0.5)) return;   // slabs, or ground blocks named as such (Kenney platforms are cubes); not trees
     const c = surfaceColor(o);
     if (!c || !natural(c)) return;
     out.push({ o, box: b.clone(), area, color: c });
@@ -79,9 +81,9 @@ function noiseGround(o) {
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDetW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vDetW;' + NOISE)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float dn = dFbm(vDetW.xz * 0.32);
+        float dn = dFbm(vDetW.xz * 0.9);
         float dd = dNoise(vDetW.xz * 2.6);
-        diffuseColor.rgb *= 0.7 + 0.5 * dn + 0.1 * (dd - 0.5);
+        diffuseColor.rgb *= 0.72 + 0.5 * smoothstep(0.3, 0.7, dn) + 0.12 * (dd - 0.5);   // value noise sits near 0.5: stretch it
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 1.0, 0.86), smoothstep(0.55, 0.8, dn) * 0.5);`);
   };
   m.customProgramCacheKey = () => 'prosper-ground-noise';
@@ -130,7 +132,7 @@ export function detailTick(game, frame) {
   if (!list.length) return;
   for (const c of list) { try { noiseGround(c.o); } catch (e) { /* keep the plain material */ } }
   const total = list.reduce((a, c) => a + Math.min(c.area, 900), 0);
-  const per = Math.min(2.2, MAX / Math.max(1, total));      // instances per square unit
+  const per = Math.min(1.1, MAX / Math.max(1, total));      // instances per square unit
   let seed = 1234567; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), hitTargets = list.map((c) => c.o);
   const tufts = [], flowers = [], pebbles = [];
@@ -139,8 +141,8 @@ export function detailTick(game, frame) {
     for (let i = 0; i < n; i++) {
       const x = c.box.min.x + rnd() * (c.box.max.x - c.box.min.x), z = c.box.min.z + rnd() * (c.box.max.z - c.box.min.z);
       ray.set(new THREE.Vector3(x, c.box.max.y + 2, z), down);
-      const h = ray.intersectObject(c.o, false)[0];
-      if (!h || !h.face) continue;
+      const h = ray.intersectObjects(hitTargets, false)[0];   // the visible top only: stacked blocks hide each other's tops
+      if (!h || h.object !== c.o || !h.face) continue;
       const nrm = h.face.normal.clone().transformDirection(c.o.matrixWorld);
       if (nrm.y < 0.85) continue;                                            // tops only, not cliff sides
       const r = rnd(), item = { p: h.point, s: 0.45 + rnd() * 0.6, ry: rnd() * Math.PI * 2, c: c.color };
