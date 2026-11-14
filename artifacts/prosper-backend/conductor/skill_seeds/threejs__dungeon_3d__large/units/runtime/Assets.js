@@ -88,10 +88,16 @@ export class Assets {
       try {
         obj = PM.make(cast);
         const box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3());
-        let k = scale || 1;
-        if (!scale && height) k = height / Math.max(1e-6, size.y);
-        else if (!scale && length) k = length / Math.max(1e-6, Math.max(size.x, size.y, size.z));
-        else if (!scale && g) { const gb = new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()); k = gb.y / Math.max(1e-6, size.y); }
+        // fit inside the template model's own box on every axis (a tall shop tree must not become a wall), then apply
+        // the size the template asked for relative to that model
+        let k = scale || 1, fit = 1, ref = null;
+        if (g) {
+          ref = new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3());
+          fit = Math.min(ref.y / Math.max(1e-6, size.y), (ref.x * 1.25) / Math.max(1e-6, size.x), (ref.z * 1.25) / Math.max(1e-6, size.z));
+        }
+        if (!scale && height) k = ref ? fit * (height / Math.max(1e-6, ref.y)) : height / Math.max(1e-6, size.y);
+        else if (!scale && length) k = ref ? fit * (length / Math.max(1e-6, Math.max(ref.x, ref.y, ref.z))) : length / Math.max(1e-6, Math.max(size.x, size.y, size.z));
+        else if (!scale && ref) k = fit;
         obj.scale.multiplyScalar(k);
         obj.traverse((o) => { if (o.isMesh) { o.castShadow = shadows; o.receiveShadow = shadows; } });
         holder.add(obj); holder.userData.cast = cast; holder.userData.parts = obj.userData.parts || {};

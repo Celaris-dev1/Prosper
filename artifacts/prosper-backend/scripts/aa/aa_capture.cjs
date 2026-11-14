@@ -26,6 +26,7 @@ const hudShare = () => { const c = document.querySelector('canvas'); if (!c) ret
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
   await page.addInitScript(() => { window.PROSPER_LOOK_TIER = 'high'; });
   if (process.env.AA_LOOK) await page.addInitScript((L) => { window.PROSPER_LOOK_OVERRIDE = JSON.parse(L); }, process.env.AA_LOOK);   // lighting variant to judge   // judge what a GPU player sees, not the software-render fallback
+  if (process.env.AA_CAMERA) await page.addInitScript((C) => { window.PROSPER_CAMERA = JSON.parse(C); }, process.env.AA_CAMERA);   // framing variant to judge
   const errors = []; page.on('pageerror', (e) => errors.push('pageerror: ' + String(e.message).slice(0, 300)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 300)); });
   const shot = (n) => page.screenshot({ path: path.join(out, n + '.png') });

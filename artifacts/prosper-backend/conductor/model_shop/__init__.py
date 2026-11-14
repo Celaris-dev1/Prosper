@@ -157,6 +157,8 @@ def cast_plan(brief: str, assets: list, ask: Ask = _ask, n: int = 7) -> Optional
         nm = slug(str(c.get("name", "")))
         if not nm or nm in seen:
             continue
+        if str(c.get("role", "")).lower() in ("prop", "goal", "scenery"):
+            continue        # measured: shop-made buildings and props replacing polished template pieces lower the score
         try:
             h = min(20.0, max(0.1, float(c.get("height", 1.0))))
         except (TypeError, ValueError):

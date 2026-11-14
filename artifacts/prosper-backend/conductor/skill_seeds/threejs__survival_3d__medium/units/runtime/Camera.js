@@ -14,10 +14,15 @@ export class Shake {
 }
 
 // Third-person chase camera: behind and above `target`, orbiting with yaw/pitch, smoothed.
+// window.PROSPER_CAMERA (set before load) adjusts the template's framing without rebuilding it, so framing can be judged
+// and tuned by the pipeline: { distance: x, height: x (multipliers), fov, pitch (chase), tilt (top-down) }.
+function camOverride() { return (typeof window !== 'undefined' && window.PROSPER_CAMERA) || {}; }
+
 export class ChaseCam {
   constructor(camera, { distance = 9, height = 4.5, lookHeight = 1.4, stiffness = 6, fov = 55, minPitch = -0.2, maxPitch = 0.9 } = {}) {
+    const C = camOverride(); distance *= C.distance ?? 1; height *= C.height ?? 1; fov = C.fov ?? fov;
     Object.assign(this, { camera, distance, height, lookHeight, stiffness, minPitch, maxPitch });
-    this.yaw = 0; this.pitch = 0.35; this.shake = new Shake();
+    this.yaw = 0; this.pitch = C.pitch ?? 0.35; this.shake = new Shake();
     this._p = new THREE.Vector3(); this._look = new THREE.Vector3(); this._tmp = new THREE.Vector3();
     camera.fov = fov; camera.updateProjectionMatrix();
   }
@@ -43,6 +48,7 @@ export class ChaseCam {
 // Fixed-angle top-down / isometric camera that follows a point (strategy, twin-stick, tower defense).
 export class TopDownCam {
   constructor(camera, { height = 22, tilt = 0.95, yaw = 0, stiffness = 5, fov = 40 } = {}) {
+    const C = camOverride(); height *= C.height ?? 1; tilt = C.tilt ?? tilt; fov = C.fov ?? fov;
     Object.assign(this, { camera, height, tilt, yaw, stiffness });
     this.center = new THREE.Vector3(); this.shake = new Shake(); this._tmp = new THREE.Vector3();
     camera.fov = fov; camera.updateProjectionMatrix();

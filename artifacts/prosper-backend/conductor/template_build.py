@@ -326,6 +326,15 @@ def build(spec: Any, workspace: Path, store: Any = None, ask=None, gate_fn=None)
     if v.get("verdict") != "playable":
         print(f"[template-first] {spec.id}: gate said {v.get('verdict')}, falling back")
         return None
+    if eng == "threejs":
+        try:
+            from conductor import frame_tune
+            if frame_tune.enabled():
+                ft = frame_tune.tune(units, spec.description or text, pdir / "frame_tune")
+                if ft:
+                    _event(store, spec.id, "template.framing", ft)
+        except Exception as e:
+            print(f"[template-first] {spec.id}: framing tune skipped: {type(e).__name__}: {e}")
     _event(store, spec.id, "build.completed", {"results": 0, "failed": 0, "template": seed.name})
     return v
 
