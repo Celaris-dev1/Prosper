@@ -134,10 +134,12 @@ AA games so far (unattended): **0 / 10**
   hides its meshes and puts the shop model inside; a template lists what it offers in `asset_manifest/castable.json`.
   Wired arena (mech, drone) and flight (plane). aa03 4.0 -> 4.5 with a neon mech and drones. Dark-theme albedo
   darkening now skips characters. Night rooftop runner (aa11) unaffected at 5.0.
-- 2026-11-14 ~01:50 UTC. Model kit for the shop (`conductor/model_shop/kit.js`, prepended to every factory): smooth
+- 2026-11-14 ~01:20 UTC. Model kit for the shop (`conductor/model_shop/kit.js`, prepended to every factory): smooth
   tapered parts (blob, limb, chain, lathe, eyes seated on the head) and four tuned archetypes (quadruped, biped, bug,
   fish) with animation joints. The LLM now picks an archetype and tunes it instead of stacking boxes. Renders are
   clearly rounder and more authored (fox, knight, beetle), the shop reviewer gives 5-6 as before; in game aa01 5.5,
   aa07 4.5 (unchanged): most of each frame is still the template's stock Kenney models, which the cast step leaves in
   place. Next: let the shop restyle the stock scenery too (trees, rocks, props) or retexture them toward one art
   direction, and feed judge notes into the look pass.
+- 2026-11-14 ~01:45 UTC. Tried letting the cast step restyle the most-seen scenery (trees, rocks): aa10 6.0 -> 5.0
+  (the shop's trees dominated the frame and the hero slot was spent on scenery), aa01 5.5. Reverted.
