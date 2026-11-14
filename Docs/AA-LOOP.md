@@ -171,6 +171,11 @@ AA games so far (unattended): **0 / 10**
   slabs, or meshes named block/tile/platform/ground). Double-judged: aa01 6.0 / 6.0, aa10 5.5 / 5.5. **Plateau at about
   6**: the remaining distance to 7.5 is the models category (5 on every brief: Kenney pieces and the shop's models) and
   lighting (5). AA count still 0 / 10.
-- 2026-11-14 ~07:50 UTC. A/B method from now on: build once, judge each arm twice on the same build with a page-load
+- 2026-11-14 ~07:25 UTC. A/B method from now on: build once, judge each arm twice on the same build with a page-load
   switch (`AA_STYLE`, `AA_CAMERA`, `AA_LOOK`; script in the scratchpad `ab.sh`). Stylized rim light (`Style.js`, a
   sky-tinted Fresnel edge): overall 6.0 in all four runs, lighting 5.5 off vs 5.0 on. Kept in the runtime, off by default.
+- 2026-11-14 ~08:05 UTC. Key/fill contrast. As a look override on one build (warm sun 4.4 from a lower angle,
+  hemisphere fill 0.4): 6.5 / 6.0 against 6.0 / 6.0 without, with lighting 6.0 vs 5.5. Baked in as plain
+  multipliers (sun x1.3, fill x0.6) on rebuilt games: aa01 6.0 / 5.5, aa10 5.0 / 5.0, i.e. worse. Kept opt-in only.
+  Lighting stays the stubborn category; next: try the override's full sun direction and colour per theme instead of
+  multipliers.

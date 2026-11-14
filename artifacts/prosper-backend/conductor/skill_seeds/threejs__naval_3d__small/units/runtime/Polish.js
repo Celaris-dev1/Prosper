@@ -139,6 +139,20 @@ export function polishTick(game, frame) {
   }
   if (frame === 2) addPasses(game);
   try { override(game); } catch (e) { /* a bad override never breaks the game */ }
+  // Key-to-fill contrast for daylight scenes: templates light with a strong hemisphere fill, which reads as flat. Each
+  // light is adjusted once (sun x1.3, hemisphere/ambient x0.6). A/B on the AA bar (same build, 2 runs each): lighting
+  // 5.5 -> 6.0 as an override with its own sun colour and angle, but as plain multipliers baked in it measured worse
+  // (aa01 6.0/5.5, aa10 5.0/5.0), so it is opt-in: game.polish = { contrast: true }.
+  if (o.contrast === true && frame % 30 === 11 && !(typeof window !== 'undefined' && window.PROSPER_LOOK_OVERRIDE)) {
+    const bg = scene.background && scene.background.isColor ? scene.background : (scene.fog && scene.fog.color);
+    const light = !bg || bg.getHSL({}).l > 0.25;
+    if (light) scene.traverse((l) => {
+      if (!l.isLight || l.userData.keyFill) return;
+      l.userData.keyFill = true;
+      if (l.isDirectionalLight && l.castShadow) l.intensity *= 1.3;
+      else if (l.isHemisphereLight || l.isAmbientLight) l.intensity *= 0.6;
+    });
+  }
   try { styleTick(game, frame); } catch (e) { /* no rim */ }
   try { detailTick(game, frame); } catch (e) { if (!game._dtWarned) { game._dtWarned = true; console.warn('[detail]', e && e.message); } }
   try { backdropTick(game, frame); } catch (e) { if (!game._bdWarned) { game._bdWarned = true; console.warn('[backdrop]', e && e.message); } }
