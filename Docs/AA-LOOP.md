@@ -332,3 +332,10 @@ Decision needed from the owner. AA count 0/10.
   30 steps, with a clean concept image; save outputs from /tmp/gradio even if parsing fails; decimate to ~20k
   triangles before use. The pipeline still needs an HF token to generate per-game models at any useful rate.
   AA count 0/10.
+
+### 23:14 tick
+- `scripts/assets/img2model.py concept.png out.glb [--faces 20000]`: one Hunyuan3D-2 /generation_all call at default
+  settings (HF_TOKEN used when set), keeps the newest downloaded .glb even if the reply fails to parse, saves the raw
+  file beside the output, then decimates with trimesh + fast-simplification (needs scipy) and recomputes normals.
+  Decimation checked on the 22:14 mesh: 294k to 20k faces, silhouette kept (the mesh itself is still the 5-step
+  noise). Quota is spent until it refills (~4 h); the next tick with quota runs this once. AA count 0/10.
