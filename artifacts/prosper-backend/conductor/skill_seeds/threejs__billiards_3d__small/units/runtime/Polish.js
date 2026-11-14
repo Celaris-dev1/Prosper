@@ -17,6 +17,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { backdropTick } from './Backdrop.js';
 import { detailTick } from './Detail.js';
+import { styleTick } from './Style.js';
 
 const GRADE = {
   uniforms: { tDiffuse: { value: null }, contrast: { value: 1.14 }, saturation: { value: 1.28 }, vignette: { value: 0.28 } },
@@ -138,6 +139,7 @@ export function polishTick(game, frame) {
   }
   if (frame === 2) addPasses(game);
   try { override(game); } catch (e) { /* a bad override never breaks the game */ }
+  try { styleTick(game, frame); } catch (e) { /* no rim */ }
   try { detailTick(game, frame); } catch (e) { if (!game._dtWarned) { game._dtWarned = true; console.warn('[detail]', e && e.message); } }
   try { backdropTick(game, frame); } catch (e) { if (!game._bdWarned) { game._bdWarned = true; console.warn('[backdrop]', e && e.message); } }
   const best = (game.quality || 0) === 0;
