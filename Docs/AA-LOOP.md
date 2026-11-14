@@ -259,3 +259,15 @@ gradient PMREM) since it is cheap; then pursue asset quality.
   floating mini-islands, so the judges see little of them. Models stays 5.0-5.5.
 - Next: scale the hero up in the framing, swap the template's block tiles (block-grass-large) for KayKit platformer
   tiles, and add the swap to template_build so it runs unattended. AA count 0/10.
+
+### 16:14 tick
+- `scripts/assets/swap_fit.py original.glb replacement.glb out.glb --mode height|footprint|box` writes a replacement
+  model wrapped in one node so it fills the original's box (same bottom, same x/z centre). Lets a pack model replace
+  a template model without touching level code. KayKit platformer tiles/star/spring packed into assets_lib/kaykit.
+- aa01 copy with KayKit platform tiles (box-fit over block-grass-large), spring pad and star coins on top of the
+  earlier tree/rock/knight swap: 5.5 / 5.5 (models 4.5-5.0). Worse: the KayKit tiles are flat green with plain
+  white sides, plainer than the Kenney blocks they replaced. Reverted those three.
+- Reading the frames: aa01's weakness is composition (a strip of tiles over an empty cyan void with distant mini
+  islands), not any one model. The showcase scores higher on art/world because the hero stands in a dense,
+  framed scene. Next: a "set dressing" pass for the platformer template that rings the play path with KayKit
+  trees/bushes/rocks on the tiles themselves and adds a ground/sea layer under the void. AA count 0/10.
