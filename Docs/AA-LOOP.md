@@ -143,3 +143,11 @@ AA games so far (unattended): **0 / 10**
   direction, and feed judge notes into the look pass.
 - 2026-11-14 ~01:45 UTC. Tried letting the cast step restyle the most-seen scenery (trees, rocks): aa10 6.0 -> 5.0
   (the shop's trees dominated the frame and the hero slot was spent on scenery), aa01 5.5. Reverted.
+- 2026-11-14 ~03:05 UTC. Lighting variants re-run after the timing fix: still within noise (aa10 5.0-5.5). Camera is
+  the lever: pulling the chase camera back took aa10's camera score 4 -> 6.5 (overall 5 -> 6), but lowered aa11 and aa07.
+  So framing is now chosen per game: `conductor/frame_tune.py` judges the template's framing and two variants with the
+  AA judges and bakes the best into the page as `window.PROSPER_CAMERA` (runtime Camera.js reads it). On aa07 and aa11
+  the template's own framing won, so it never makes a game worse; about 6 minutes per build. Server flag
+  PROSPER_FRAME_TUNE=1 (now in the loop's server flags). Also: cast models fit inside the replaced model's box on
+  every axis (a shop tree had become a wall in front of the camera), and the cast step skips props, goals and
+  scenery (shop buildings replacing template pieces lowered scores).
