@@ -190,3 +190,17 @@ AA games so far (unattended): **0 / 10**
 `scripts/swarm_run.py` gave `/api/conductor/start` a 900 s timeout. Template builds now run the framing tune inside
 that request (21 min on aa01 at 08:15), so the reply was dropped, the spec was never recorded, and the runner kept
 waiting. Timeout is now 3600 s (`PROSPER_START_TIMEOUT`). Next: hand-built showcase scene as a ceiling study.
+
+### 10:14 tick: ceiling study (hand-built showcase)
+`scripts/aa/showcase/index.html` is a hand-composed three.js scene (copy three's `build/` and `examples/jsm` beside it to
+run it): sculpted floating islands with vertex-colour ground, instanced trees/rocks/grass/flowers, gradient sky, fog,
+soft shadows, bloom, ACES, a rounded fox hero, a slime, star pickups, camera collision. Same judges, same brief style.
+- v1: 5.0 / 5.0. Camera ended inside trees (camera 3), square island skirt showed.
+- v2 (camera collision, round islands): 6.0.
+- v3 (warmer low sun, lit undersides, extruded stars): 6.0 / 6.0; cats art 6.5, models 5.5, world 6.0, lighting 5.5, camera 7.0.
+
+Finding: hand-built primitive scenes cap at about 6, the same plateau as the pipeline. The bar is held back by models
+(5.5) and lighting (5.5), not by layout or camera. Primitive and kit geometry will not reach 7.5. The path to AA needs
+real detailed assets (textured, sculpted models: open 3D generators via an HF token, or larger CC0 packs) and better
+lighting (baked AO / GI-like fill). Next: test lighting ceiling in the showcase (GTAO/SAO pass, env map from a
+gradient PMREM) since it is cheap; then pursue asset quality.
