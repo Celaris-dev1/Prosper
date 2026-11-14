@@ -28,7 +28,8 @@ def api_start(spec: dict) -> str:
     secret = Path("/tmp/prosper_secret").read_text().strip() if Path("/tmp/prosper_secret").exists() else os.getenv("PROSPER_SECRET_KEY", "")
     body = {k: v for k, v in spec.items() if not k.startswith("_")}
     req = urllib.request.Request(API + "/api/conductor/start", json.dumps(body).encode(), {"X-Prosper-Secret": secret, "Content-Type": "application/json"})
-    return json.load(urllib.request.urlopen(req, timeout=900))["project_id"]
+    # template builds judge framings inside the request (21 min on aa01), so wait long
+    return json.load(urllib.request.urlopen(req, timeout=float(os.getenv("PROSPER_START_TIMEOUT", "3600"))))["project_id"]
 
 
 def events(pid: str) -> list:
