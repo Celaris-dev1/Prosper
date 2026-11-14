@@ -315,6 +315,7 @@ def build(spec: Any, workspace: Path, store: Any = None, ask=None, gate_fn=None)
     units, values = materialize(seed, pdir, spec.title, text, ask=ask)
     _event(store, spec.id, "template.applied", {"template": seed.name, "knobs": values})
     if eng == "threejs":
+        _kaykit(units, store, spec.id)
         _cast(units, pdir, text, store, spec.id)
     platform = "threejs" if eng == "threejs" else "phaser+js"
     try:
@@ -362,6 +363,43 @@ def _nearest_seed(genre: str, text: str) -> Optional[Path]:
         return None
     print(f"[template-first] no template for {genre!r}; nearest is {fam} ({str(d.get('why', ''))[:80]})")
     return match_seed("threejs", fam, text)
+
+
+_KAYKIT = Path(__file__).resolve().parents[1] / "assets_lib" / "kaykit"
+_KAYKIT_SCENERY = [            # (template model name pattern, KayKit replacements; one is picked per file, by name hash)
+    (r"^(?!.*snow).*pine", ["tree_4_b"]),
+    (r"^tree(?!.*snow)", ["tree_1_a", "tree_2_b", "tree_3_a"]),
+    (r"^(bush|shrub|plant|flowers?)$", ["bush_1_a", "bush_2_c", "bush_4_b"]),
+    (r"^(rock|rocks|stone|boulder)s?$", ["rock_1_a", "rock_2_c", "rock_3_e"]),
+]
+
+
+def _kaykit(units: Path, store: Any, pid: str) -> None:
+    """Swap generic scenery models (trees, bushes, rocks) for KayKit CC0 ones fitted to the same box.
+    Off unless PROSPER_KAYKIT=1: on aa01 it was neutral on the AA bar (Docs/AA-LOOP.md, 15:14 tick)."""
+    if os.getenv("PROSPER_KAYKIT", "0") != "1" or not _KAYKIT.is_dir():
+        return
+    try:
+        import re as _re
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "assets"))
+        from swap_fit import fit
+        done = {}
+        for glb in units.rglob("*.glb"):
+            for pat, picks in _KAYKIT_SCENERY:
+                if _re.search(pat, glb.stem, _re.I):
+                    src = _KAYKIT / (picks[sum(map(ord, glb.stem)) % len(picks)] + ".glb")
+                    if src.is_file():
+                        tmp = glb.with_suffix(".kk.glb")
+                        fit(glb, src, tmp, "height")
+                        tmp.replace(glb)
+                        done[glb.stem] = src.stem
+                    break
+        if done:
+            print(f"[template-first] {pid}: kaykit {done}")
+            _event(store, pid, "template.kaykit", {"swapped": done})
+    except Exception as e:
+        print(f"[template-first] {pid}: kaykit skipped: {type(e).__name__}: {e}")
 
 
 def _cast(units: Path, pdir: Path, brief: str, store: Any, pid: str) -> None:

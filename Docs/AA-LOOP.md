@@ -313,3 +313,11 @@ The decisive number is models: professional KayKit renders get 5-7 for models, t
 KayKit-tier or primitive art reaches 7.5 under this rubric; only detailed, textured models (sculpted, PBR, or
 hand-painted) would. That points back to image-to-3D (blocked on an HF token) or to recalibrating the bar.
 Decision needed from the owner. AA count 0/10.
+
+### 21:14 tick
+- TRELLIS retry: still 0 s of anonymous ZeroGPU quota.
+- `template_build._kaykit` (opt-in, PROSPER_KAYKIT=1): swaps template trees / pines / bushes / flowers / rocks for
+  KayKit CC0 models fitted to the same box (swap_fit height mode), skips snow variants, logs a template.kaykit
+  event. Smoke-tested on an aa01 copy. Off by default because it measured neutral. (tests -k template: 11
+  collection errors, the same with and without this change: the reclaimed container lost test dependencies.)
+- Waiting on the owner: HF token or recalibrated bar (see 20:14 calibration). AA count 0/10.
