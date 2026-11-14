@@ -179,3 +179,9 @@ AA games so far (unattended): **0 / 10**
   multipliers (sun x1.3, fill x0.6) on rebuilt games: aa01 6.0 / 5.5, aa10 5.0 / 5.0, i.e. worse. Kept opt-in only.
   Lighting stays the stubborn category; next: try the override's full sun direction and colour per theme instead of
   multipliers.
+- 2026-11-14 ~09:15 UTC. Per-game tune extended with the warm key-light look (baked as PROSPER_LOOK_OVERRIDE only when
+  the judges prefer it). It picked the key look for aa01 and aa11, a closer camera for aa04, nothing for aa08.
+  Double-judged after: aa01 6.0 / 6.0, aa04 5.0 / 5.0, aa08 5.0 / 4.5, aa11 5.0: no change from before. With single
+  judge runs at +-1, the tune's choices are mostly noise; it would need two runs per variant to be meaningful, which
+  doubles its cost (now about 10 minutes per game). Also seen: the batch runner can wait forever after the builds
+  finish (state never marked); the evaluation was run separately.
