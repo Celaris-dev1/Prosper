@@ -245,3 +245,17 @@ gradient PMREM) since it is cheap; then pursue asset quality.
 - Next: put KayKit into the pipeline: add the packs to the asset store (castable roles: knight/adventurers as player,
   skeletons as enemies, forest/platformer kits as scenery), retry casting with them, and rebuild aa01/aa10.
   AA count 0/10.
+
+### 15:14 tick: KayKit into the pipeline (first step)
+- `artifacts/prosper-backend/assets_lib/kaykit/` (5.4 MB, CC0, licence included): 5 adventurers, 4 skeletons, the two
+  shared Rig_Medium animation files, 5 trees, 3 bushes, 3 rocks, 2 grass clumps, as self-contained .glb.
+  `scripts/assets/gltf2glb.py` packs a .gltf with external buffers/images into a .glb.
+- Runtime `Assets.js`: a loaded model with KayKit bones and no clips gets the shared clips from
+  `kaykit_rig_general.glb` / `kaykit_rig_move.glb` next to it (idle_a / walking_a / running_a / jump_full_short sorted
+  first so template calls like play('idle') / play('run') find them). Synced to all 92 template copies.
+- Manual trial on an aa01 copy (KayKit trees/bush/rock swapped over tree/tree-pine/flowers/rocks):
+  with the shop fox still cast: 6.0 / 6.0; with KayKit knight as hero (shop cast removed): 5.5 / 6.0.
+  Baseline aa01 5.5 / 6.0. Neutral: the knight is small in the chase framing and the KayKit trees are scattered on
+  floating mini-islands, so the judges see little of them. Models stays 5.0-5.5.
+- Next: scale the hero up in the framing, swap the template's block tiles (block-grass-large) for KayKit platformer
+  tiles, and add the swap to template_build so it runs unattended. AA count 0/10.

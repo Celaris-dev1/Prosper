@@ -59,8 +59,22 @@ export class Assets {
   }
 
   async _model(name, path) {
-    try { this.gltf.set(name, await this.loader.loadAsync(this.url(path))); }
+    try { const g = await this.loader.loadAsync(this.url(path)); this.gltf.set(name, g); await this._kaykitClips(g, path); }
     catch (e) { this.failed.push({ name, path, error: String(e && e.message || e) }); console.warn('[assets] model failed:', name, path); }
+  }
+
+  // KayKit characters (CC0, assets_lib/kaykit) ship without clips: their animations live in shared Rig_Medium files that
+  // bind to every KayKit character by bone name. The pipeline copies those files next to the model; attach them here.
+  async _kaykitClips(g, path) {
+    if (g.animations && g.animations.length) return;
+    let rig = false; g.scene.traverse((o) => { if (o.isBone && o.name === 'upperarml') rig = true; });
+    if (!rig) return;
+    const dir = path.replace(/[^/]*$/, '');
+    this._rig = this._rig || {};
+    const clips = await (this._rig[dir] = this._rig[dir] || Promise.all(['kaykit_rig_general.glb', 'kaykit_rig_move.glb'].map((f) => this.loader.loadAsync(this.url(dir + f)).then((r) => r.animations).catch(() => []))).then((a) => a.flat()));
+    // template code asks for idle / walk / run / jump: keep the plain variants first so includes() finds them
+    const order = (c) => (/^(idle_a|walking_a|running_a|jump_full_short)$/i.test(c.name) ? 0 : 1);
+    g.animations = clips.slice().sort((a, b) => order(a) - order(b));
   }
 
   async _texture(name, path) {
