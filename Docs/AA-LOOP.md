@@ -301,3 +301,15 @@ gradient PMREM) since it is cheap; then pursue asset quality.
   asks for 120 s, more than the anonymous allowance holds); stable-fast-3d /run_button fails upstream with
   show_error off (PNG and WebP); stable-point-aware-3d is in BUILD_ERROR. Anonymous image-to-3D is not usable from
   this container. Blocked on an HF read token. AA count 0/10.
+
+### 20:14 tick: judge calibration with professional renders
+Fed KayKit's own promotional renders (studio-lit, professionally composed, 3 per set) to both judges with a fitting
+brief, two runs each:
+- Platformer pack samples: overall 4.0 / 4.0 both runs; models 5-6, art 6, world 2-4, lighting 4-5.
+- Dungeon pack samples: overall 4-5; models 6-7, art 6, world 5-6, lighting 4-6.
+(HUD and camera score low because these are not gameplay frames, which drags overall down.)
+The decisive number is models: professional KayKit renders get 5-7 for models, the same band our games reach
+(5-6). The judges rank this whole art style (clean low-poly, flat colour) at "simple models". So no amount of
+KayKit-tier or primitive art reaches 7.5 under this rubric; only detailed, textured models (sculpted, PBR, or
+hand-painted) would. That points back to image-to-3D (blocked on an HF token) or to recalibrating the bar.
+Decision needed from the owner. AA count 0/10.
