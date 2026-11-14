@@ -165,3 +165,9 @@ AA games so far (unattended): **0 / 10**
   runs. Fixes on the way: the noise only patched the first material of multi-material meshes; tufts were raycast
   against every surface so most hit something else; Kenney platforms are cubes, which the "flat surface" filter
   rejected. The noise is still hard to see on the mint platform tops (to check next block).
+- 2026-11-14 ~07:15 UTC. Ground detail debugged with direct screenshots: the albedo noise compiled but value noise
+  sits near 0.5 so the patches were invisible (stretched now); stacked platform blocks each grew tufts on their hidden
+  tops (the start area was overgrown and buried the hero; now only visible tops); trees and rocks counted as ground (now
+  slabs, or meshes named block/tile/platform/ground). Double-judged: aa01 6.0 / 6.0, aa10 5.5 / 5.5. **Plateau at about
+  6**: the remaining distance to 7.5 is the models category (5 on every brief: Kenney pieces and the shop's models) and
+  lighting (5). AA count still 0 / 10.
