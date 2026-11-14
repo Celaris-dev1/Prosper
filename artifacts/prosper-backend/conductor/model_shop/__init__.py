@@ -185,6 +185,8 @@ def inject_cast(units_dir: Path, cast: Dict[str, str]) -> bool:
 
 
 # ── 2. one model ──────────────────────────────────────────────────────────────
+KIT = Path(__file__).with_name("kit.js")   # prepended to every factory: `const K = __kit(THREE)`
+
 MAKE_SYSTEM = ("You are a low-poly 3D modeller who writes three.js. You build ONE object from primitives so that its "
                "silhouette is recognisable at a glance. Reply with one ```js code block and nothing else.")
 MAKE_RULES = """Write exactly this module, nothing else (no imports: THREE is passed in):
@@ -196,10 +198,20 @@ export default function make(THREE, opts) {{
 }}
 
 Rules:
-- {lo_parts} to {hi_parts} meshes. Never one box, sphere or cylinder standing for the whole thing. Build the parts a person would name: {hint}
+- Start from the kit: `const K = __kit(THREE);` is available (do not define it). For a creature or person, begin with
+  one archetype and tune it, then add the details that make it THIS thing:
+    K.quadruped({{ size, length, legs, bulk, head, snout, ears: 'pointy'|'round'|'floppy'|'none', tail: 'bushy'|'thin'|'stub'|'none', color, belly, dark, paws, tailTip }})
+    K.biped({{ height, build, head (1.4 = chibi), skin, outfit, pants, boots, hair, armor, gloves, sleeves, hat: 'none'|'cap'|'helmet'|'hood'|'crown', hatColor, plume, tool: 'none'|'sword'|'gun'|'axe'|'staff', toolColor, accent, cape, backpack }})
+    K.bug({{ size, legs: 6|8, color, under, accent, mandibles }})   K.fish({{ size, bulk, color, belly, dorsal, teeth, cute }})
+  Each returns a Group with userData.parts already set (head, legs, arms, tail): keep them, add to them, return the group.
+  Smooth parts for anything else: K.blob(rx, ry, rz, color, [x,y,z]), K.limb([x,y,z], [x,y,z], r0, r1, color),
+  K.chain(points, r0, r1, color) for tails/horns/tentacles, K.lathe([[r, y], ...], color) for round objects (coins, barrels,
+  towers, bottles, mushrooms), K.cone, K.cyl, K.box, K.eyes(headRadius), K.mat(hex, {{ rough, metal, glow }}).
+  A machine or building uses K.box/K.cyl/K.lathe with bevel-like layering (a slightly larger, darker plate behind each panel).
+- {lo_parts} to {hi_parts} meshes (an archetype already counts for many). Never one box, sphere or cylinder standing for the whole thing. Build the parts a person would name: {hint}
 - Shape first. Taper, tilt and overlap parts so it does not look like stacked boxes: CylinderGeometry with different top and bottom radius for limbs, trunks and necks; ConeGeometry, SphereGeometry and CapsuleGeometry with few segments (5 to 8) for organic parts; a thin box rotated for a roof slope; scale a sphere to make an oval body. Give it one or two details that make the thing unmistakable (ears and a snout, a chimney and a door, a propeller, a handle).
 - Real proportions, total height about {height} units, feet or base resting on y = 0, centred on x = 0 and z = 0, front facing +Z.
-- Materials: MeshStandardMaterial with `flatShading: true`, roughness 0.7 to 1.0, colours from this palette or close shades of it: {palette}. Use the accent only on a small part. No textures, no loaders, no emissive on large parts, no transparency unless it is glass.
+- Materials: K.mat(hex) (smooth, roughness about 0.6), colours from this palette or close shades of it: {palette}. Use the accent only on a small part. No textures, no loaders, no emissive on large parts, no transparency unless it is glass.
 - Create each material once and reuse it. No Math.random (use fixed numbers), no DOM, no async, no animation loop.
 - A part that should move in the game (head, arms, legs, wheels, propeller, door, jaw) goes in its own THREE.Group placed at the joint, and is listed in `group.userData.parts = {{ name: thatGroup, ... }}` so the game can rotate it.
 - Set `castShadow = true` on the meshes."""
@@ -319,7 +331,7 @@ def run(brief: str, project_dir: Path, ask: Ask = _ask, render_fn: Callable[[Pat
     with ThreadPoolExecutor(workers) as ex:
         codes = {n: c for n, c in ex.map(first, p["models"]) if c}
     for n, c in codes.items():
-        (work / "models" / f"{n}.js").write_text(c, encoding="utf-8")
+        (work / "models" / f"{n}.js").write_text(KIT.read_text(encoding="utf-8") + "\n" + c, encoding="utf-8")
     recs = render_fn(work) if codes else {}
 
     def review(n):
@@ -351,7 +363,7 @@ def run(brief: str, project_dir: Path, ask: Ask = _ask, render_fn: Callable[[Pat
             shutil.copy(work / "models" / f"{n}.js", keep / f"{n}.js")
             if (work / "shots" / f"{n}.png").is_file():
                 shutil.copy(work / "shots" / f"{n}.png", keep / f"{n}.png")
-            (work / "models" / f"{n}.js").write_text(c, encoding="utf-8")
+            (work / "models" / f"{n}.js").write_text(KIT.read_text(encoding="utf-8") + "\n" + c, encoding="utf-8")
         if new:
             recs2 = render_fn(work)
 
