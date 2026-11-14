@@ -321,3 +321,14 @@ Decision needed from the owner. AA count 0/10.
   event. Smoke-tested on an aa01 copy. Off by default because it measured neutral. (tests -k template: 11
   collection errors, the same with and without this change: the reclaimed container lost test dependencies.)
 - Waiting on the owner: HF token or recalibrated bar (see 20:14 calibration). AA count 0/10.
+
+### 22:14 tick: first open-model 3D output
+- Anonymous ZeroGPU quota refilled to 149 s (about 4 h after it ran out). TRELLIS still refused ("120s requested vs.
+  149s left", a 23 h wait offered). stable-fast-3d failed upstream again.
+- Hunyuan3D-2 /shape_generation ran: a 294k-triangle untextured mesh (white_mesh.glb). Rendered, it is a noisy blob
+  with flipped/missing normals: 5 inference steps (chosen to save quota) is far too few for the non-turbo model.
+  The second call (/generation_all, textured) hit "ZeroGPU runs limit".
+- Lessons for the daily anonymous budget (about one generation): call Hunyuan3D-2 /generation_all once, at default
+  30 steps, with a clean concept image; save outputs from /tmp/gradio even if parsing fails; decimate to ~20k
+  triangles before use. The pipeline still needs an HF token to generate per-game models at any useful rate.
+  AA count 0/10.
