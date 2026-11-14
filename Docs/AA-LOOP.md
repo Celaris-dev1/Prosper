@@ -271,3 +271,6 @@ gradient PMREM) since it is cheap; then pursue asset quality.
   islands), not any one model. The showcase scores higher on art/world because the hero stands in a dense,
   framed scene. Next: a "set dressing" pass for the platformer template that rings the play path with KayKit
   trees/bushes/rocks on the tiles themselves and adds a ground/sea layer under the void. AA count 0/10.
+- Path dressing trial (`scripts/aa/dress_probe.js`, run through AA_INIT): KayKit trees/bushes/rocks on the edges of
+  every grass tile. Dense v1 walled the camera (camera 2.5, overall 4.5). Light v2 (2 items per tile on the outer
+  edges, sized to the tile): 6.0, same as baseline. Dressing alone doesn't move it. AA count 0/10.
