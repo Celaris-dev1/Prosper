@@ -185,3 +185,8 @@ AA games so far (unattended): **0 / 10**
   judge runs at +-1, the tune's choices are mostly noise; it would need two runs per variant to be meaningful, which
   doubles its cost (now about 10 minutes per game). Also seen: the batch runner can wait forever after the builds
   finish (state never marked); the evaluation was run separately.
+
+### Batch-runner hang: root cause
+`scripts/swarm_run.py` gave `/api/conductor/start` a 900 s timeout. Template builds now run the framing tune inside
+that request (21 min on aa01 at 08:15), so the reply was dropped, the spec was never recorded, and the runner kept
+waiting. Timeout is now 3600 s (`PROSPER_START_TIMEOUT`). Next: hand-built showcase scene as a ceiling study.
