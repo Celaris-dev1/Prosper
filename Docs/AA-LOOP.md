@@ -274,3 +274,12 @@ gradient PMREM) since it is cheap; then pursue asset quality.
 - Path dressing trial (`scripts/aa/dress_probe.js`, run through AA_INIT): KayKit trees/bushes/rocks on the edges of
   every grass tile. Dense v1 walled the camera (camera 2.5, overall 4.5). Light v2 (2 items per tile on the outer
   edges, sized to the tile): 6.0, same as baseline. Dressing alone doesn't move it. AA count 0/10.
+
+### 17:14 tick
+- Sea layer under aa01's void (`scripts/aa/sea_probe.js` via AA_INIT: faceted blue sea 5 units under the lowest
+  tile, a ring of distant green hills, fog tinted to match), 4 runs on the unmodified aa01 build:
+  6.5 / 5.5 / 6.0 / 6.0 (mean 6.0) vs baseline 5.5 / 6.0 (mean 5.75). Within judge noise; not adopted yet.
+- Summary of the last 8 ticks: lighting, camera, dressing, sea, KayKit swaps and scanned models all land at 6 ± 0.5.
+  Only the hand-built showcase with KayKit characters touched 6.5 / 7.0 from one judge. With these two judges and
+  this rubric, 7.5 looks out of reach for browser-rendered low-poly scenes. Options to raise with the owner: an HF
+  token for open image-to-3D generation (detailed bespoke models), or recalibrating the AA bar. AA count 0/10.
