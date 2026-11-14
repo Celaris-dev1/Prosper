@@ -283,3 +283,15 @@ gradient PMREM) since it is cheap; then pursue asset quality.
   Only the hand-built showcase with KayKit characters touched 6.5 / 7.0 from one judge. With these two judges and
   this rubric, 7.5 looks out of reach for browser-rendered low-poly scenes. Options to raise with the owner: an HF
   token for open image-to-3D generation (detailed bespoke models), or recalibrating the AA bar. AA count 0/10.
+
+### 18:14 tick: open image-to-3D, retried
+- Text-to-image works anonymously (black-forest-labs/FLUX.1-schnell Space via gradio_client): one 768px stylised fox
+  concept in about 20 s.
+- Image-to-3D, same session: TRELLIS "exceeded your ZeroGPU quota (120s requested vs. 0s left)"; Hunyuan3D-2
+  "exceeded your ZeroGPU runs limit"; stable-fast-3d raised an opaque upstream error; Hunyuan3D-2mini-Turbo API
+  down. The anonymous ZeroGPU allowance is shared per IP across all ZeroGPU Spaces and the FLUX call used it up.
+  Every image-to-3D Space found runs on ZeroGPU.
+- Plan when quota allows: generate concept art with FLUX, then TRELLIS (mesh_simplify 0.95, 1024 texture) to a
+  textured .glb, then fit it into a template slot with scripts/assets/swap_fit.py. The order matters: spend the
+  daily anonymous allowance on the 3D step first, not on concept art (KayKit renders or the showcase frames can be
+  the input images). A free HF read token removes this limit. AA count 0/10.
