@@ -1,3 +1,4 @@
+import { castInto } from '../runtime/Cast.js';
 // The archipelago drawn from the flight logic (flight/Flight.js): a vertex-coloured terrain mesh sampled from the
 // same height function (reef, sand, grass, rock, snow), see-through tropical water over the shallows, instanced palm
 // and pine trees, drifting cloud banks, a procedural stunt plane with a spinning prop, nav lights and a smoke trail,
@@ -80,7 +81,7 @@ export class Sky {
       grp.position.set((rnd() - 0.5) * 1600, 150 + rnd() * 160, (rnd() - 0.5) * 1600); grp.rotation.y = rnd() * 6; this.root.add(grp); this.clouds.push(grp);
     }
     // the plane, its trail, the rings and the guide arrow
-    this.plane = buildPlane(plane); this.plane.userData.body = true; this.root.add(this.plane);
+    this.plane = castInto('plane', buildPlane(plane)); this.plane.userData.body = true; this.root.add(this.plane);
     this.trailMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }); this.trail = []; this.trailGeo = new THREE.SphereGeometry(0.35, 6, 4); this.trailT = 0;
     this.ringMeshes = [];
     const arrowGeo = new THREE.ConeGeometry(0.5, 1.6, 10); arrowGeo.rotateX(Math.PI / 2);

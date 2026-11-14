@@ -128,3 +128,9 @@ AA games so far (unattended): **0 / 10**
   dusk) now dim the template's daylight (hemisphere, ambient, sun; torches untouched) and darken the albedo of floor and
   wall pieces, so light pools around torches. aa07 4.0 -> 4.5 (art direction 4 -> 5). Two bugs on the way: the size
   threshold missed 1-unit tiles, and three's default emissiveIntensity of 1 made every material count as glowing.
+- 2026-11-14 ~00:55 UTC. Nine templates build their characters in code and ship no model files (arena, flight,
+  airhockey, billiards, bowling, pinball, railshooter, rhythm, stack), so casting skipped them: aa03 (arena) had no
+  brief-specific models at all. New runtime `Cast.js`: `castInto(name, rig)` keeps the template's rig and its code hooks,
+  hides its meshes and puts the shop model inside; a template lists what it offers in `asset_manifest/castable.json`.
+  Wired arena (mech, drone) and flight (plane). aa03 4.0 -> 4.5 with a neon mech and drones. Dark-theme albedo
+  darkening now skips characters. Night rooftop runner (aa11) unaffected at 5.0.
