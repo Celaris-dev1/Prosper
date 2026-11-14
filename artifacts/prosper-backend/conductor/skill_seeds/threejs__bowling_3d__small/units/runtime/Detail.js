@@ -34,7 +34,7 @@ function candidates(scene) {
     if (!m || m.transparent || m.isShaderMaterial || m.isMeshBasicMaterial) return;
     b.setFromObject(o).getSize(s);
     const area = s.x * s.z;
-    if (area < 4 || area > 40000 || s.y > Math.max(s.x, s.z) * 0.8) return;   // flat-ish things of real size
+    if (area < 1.5 || area > 40000 || s.y > Math.max(s.x, s.z) * 3) return;   // blocks and slabs (Kenney platforms are cubes); not towers
     const c = surfaceColor(o);
     if (!c || !natural(c)) return;
     out.push({ o, box: b.clone(), area, color: c });
@@ -73,8 +73,7 @@ const NOISE = `
 function noiseGround(o) {
   if (o.userData.noised) return;
   o.userData.noised = true;
-  const src = Array.isArray(o.material) ? o.material[0] : o.material;
-  const m = src.clone();
+  const patch = (src) => { const m = src.clone();
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDetW;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDetW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -82,16 +81,47 @@ function noiseGround(o) {
       .replace('#include <color_fragment>', `#include <color_fragment>
         float dn = dFbm(vDetW.xz * 0.32);
         float dd = dNoise(vDetW.xz * 2.6);
-        diffuseColor.rgb *= 0.82 + 0.3 * dn + 0.06 * (dd - 0.5);
+        diffuseColor.rgb *= 0.7 + 0.5 * dn + 0.1 * (dd - 0.5);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 1.0, 0.86), smoothstep(0.55, 0.8, dn) * 0.5);`);
   };
   m.customProgramCacheKey = () => 'prosper-ground-noise';
-  if (Array.isArray(o.material)) { o.material = o.material.slice(); o.material[0] = m; } else o.material = m;
+  return m; };
+  o.material = Array.isArray(o.material) ? o.material.map(patch) : patch(o.material);
+}
+
+// A soft contact shadow under every character (Assets bodies and cast models): the judges asked for "a blob-shadow
+// decal under the player so its position and landings read". Added once per character, as a child at its feet.
+let _blobTex = null;
+function blobTexture() {
+  if (_blobTex) return _blobTex;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const cx = cv.getContext('2d'), g = cx.createRadialGradient(32, 32, 2, 32, 32, 31);
+  g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(0.6, 'rgba(0,0,0,0.25)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  cx.fillStyle = g; cx.fillRect(0, 0, 64, 64);
+  _blobTex = new THREE.CanvasTexture(cv);
+  return _blobTex;
+}
+function blobShadows(scene) {
+  const b = new THREE.Box3(), s = new THREE.Vector3();
+  scene.traverse((o) => {
+    if (!(o.userData.body || o.userData.cast) || o.userData.blob || o.isMesh) return;
+    o.userData.blob = true;
+    b.setFromObject(o).getSize(s);
+    const r = Math.max(0.25, Math.min(3, Math.max(s.x, s.z) * 0.6));
+    if (!isFinite(r) || s.y > 8) return;
+    const m = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, fog: false }));
+    m.rotation.x = -Math.PI / 2; m.position.y = 0.03; m.renderOrder = 1; m.userData.detail = true; m.userData.lookSkip = true;
+    m.raycast = () => {};
+    const sc = o.getWorldScale(new THREE.Vector3()); m.scale.set(1 / (sc.x || 1), 1 / (sc.z || 1), 1);
+    o.add(m);
+  });
 }
 
 export function detailTick(game, frame) {
   if (typeof window !== 'undefined' && window.PROSPER_DETAIL === false) return;
-  if ((game.polish || {}).detail === false || game._detail === game.scene) return;
+  if ((game.polish || {}).detail === false) return;
+  if (frame % 30 === 7) { try { blobShadows(game.scene); } catch (e) { /* no blob */ } }
+  if (game._detail === game.scene) return;
   const now = performance.now();
   if (!game._detT0) game._detT0 = now;
   if (frame < 3 || now - game._detT0 < 1200) return;      // after the level is built (time, not frames: slow machines)
@@ -109,8 +139,8 @@ export function detailTick(game, frame) {
     for (let i = 0; i < n; i++) {
       const x = c.box.min.x + rnd() * (c.box.max.x - c.box.min.x), z = c.box.min.z + rnd() * (c.box.max.z - c.box.min.z);
       ray.set(new THREE.Vector3(x, c.box.max.y + 2, z), down);
-      const h = ray.intersectObjects(hitTargets, false)[0];
-      if (!h || h.object !== c.o || !h.face) continue;
+      const h = ray.intersectObject(c.o, false)[0];
+      if (!h || !h.face) continue;
       const nrm = h.face.normal.clone().transformDirection(c.o.matrixWorld);
       if (nrm.y < 0.85) continue;                                            // tops only, not cliff sides
       const r = rnd(), item = { p: h.point, s: 0.45 + rnd() * 0.6, ry: rnd() * Math.PI * 2, c: c.color };

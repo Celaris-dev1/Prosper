@@ -158,3 +158,10 @@ AA games so far (unattended): **0 / 10**
   each surface. **aa01 6.0 -> 6.5, with one judge at 7.0, the best score so far.** Other briefs unchanged (aa02 4.5,
   aa05 3.0, aa08 5.0, aa12 4.5): their frames are roads, water, boards. The framing tune made aa01 pull its camera
   back. The framing tune runs one game at a time (about 13 minutes per build now), so batches take longer.
+- 2026-11-14 ~06:10 UTC. Ground albedo noise (world-space fbm on each natural surface's own material copy) plus
+  blob contact shadows under characters. First run: aa01 **7.0 from both judges** (all categories >= 6). Re-runs of the
+  same build and of later builds: 6.5, 6.0, 6.0, 6.0. **Judge variance is about +-1 overall on an unchanged
+  build**, so single runs are not enough to keep or drop a change: from now on a change is judged on at least two
+  runs. Fixes on the way: the noise only patched the first material of multi-material meshes; tufts were raycast
+  against every surface so most hit something else; Kenney platforms are cubes, which the "flat surface" filter
+  rejected. The noise is still hard to see on the mint platform tops (to check next block).
