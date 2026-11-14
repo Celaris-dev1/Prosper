@@ -219,3 +219,17 @@ gradient PMREM) since it is cheap; then pursue asset quality.
   rocks/shrubs/ferns are 6-66 k. Showcase v5 with scanned rocks, boulders, shrubs, ferns mixed into the low-poly
   scene: 6.0 / 5.5 (vs v4 6.0 / 6.0). The photoreal scans clash with the stylised scene. Not adopted.
 - Remaining idea from this source: PBR ground textures and HDRI skies/environment, which suit any style. AA 0/10.
+
+### 12:14 tick
+- Showcase v6: Poly Haven HDRI as environment (0.8) + photo grass PBR on islands: 6.0 / 5.5, lighting fell to 4.5-5.0.
+  Not adopted (photo textures clash with the stylised look, same as the scanned models).
+- Showcase v7: tight shadow frustum (±14, crisp shadows), lower hemi, warmer sun, 3/4 chase camera, ear tips:
+  6.0 / 6.0 (art 7.0, models 6.0, lighting 5.5-6.0). Same as v4.
+- Rubric check (aa_eval.py PROMPT): 6 = "simple models", 7 = "good models", 8 = "detailed models with silhouettes
+  and materials". 7.5 needs detailed models; every primitive/kit scene is anchored at 6 by design. Lighting, camera and
+  dressing tweaks cannot move overall past 6. The only lever left is model quality.
+- Stylised CC0 model sources: KayKit (kaylousberg.itch.io, CC0, detailed stylised characters/dungeon/forest kits)
+  pages load; itch's free-download handshake returns "invalid key" from curl. Next tick: drive it with Playwright
+  (the browser flow sets what curl misses). Quaternius pack pages load but downloads go via Google Drive (quota).
+  HF datasets resolve without a token (Objaverse reachable): a fallback source of stylised models (licences vary).
+- AA count 0/10.
