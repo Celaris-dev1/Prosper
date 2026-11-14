@@ -151,3 +151,10 @@ AA games so far (unattended): **0 / 10**
   PROSPER_FRAME_TUNE=1 (now in the loop's server flags). Also: cast models fit inside the replaced model's box on
   every axis (a shop tree had become a wall in front of the camera), and the cast step skips props, goals and
   scenery (shop buildings replacing template pieces lowered scores).
+- 2026-11-14 ~04:40 UTC. Quaternius' Drive is still over quota; poly.pizza is blocked; OpenGameArt is reachable and
+  has Quaternius' older CC0 packs (Kenney-level detail, not a step up). Took the judges' most common world note
+  instead ("the main platform is a flat slab: add grass tufts, flowers, pebbles") and made it a runtime feature:
+  `Detail.js` scatters seeded, raycast-placed instanced tufts, flowers and pebbles on large natural surfaces, tinted from
+  each surface. **aa01 6.0 -> 6.5, with one judge at 7.0, the best score so far.** Other briefs unchanged (aa02 4.5,
+  aa05 3.0, aa08 5.0, aa12 4.5): their frames are roads, water, boards. The framing tune made aa01 pull its camera
+  back. The framing tune runs one game at a time (about 13 minutes per build now), so batches take longer.
