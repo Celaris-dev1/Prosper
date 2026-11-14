@@ -1,0 +1,114 @@
+// Ground detail every template gets: instanced grass tufts, small flowers and pebbles scattered over large upward-facing
+// surfaces, tinted from the surface's own colour. The AA judges' most common world note after "add shadows" was "the
+// main platform is a large flat slab: add grass tufts, small flowers and pebbles" (scripts/aa results). Placement is
+// raycast onto the real surfaces, seeded (same layout every load), capped, and skipped for water, roads, sky and
+// characters. window.PROSPER_DETAIL = false or game.polish = { detail: false } turns it off.
+import * as THREE from 'three';
+import { uvColor } from './Look.js';
+
+const MAX = 1800;
+
+function surfaceColor(o) {
+  const m = Array.isArray(o.material) ? o.material[0] : o.material;
+  if (!m || !m.color) return null;
+  const c = m.color.clone();
+  if (m.map) { const uc = uvColor(o, m.map); if (uc) c.multiply(uc); }
+  return c;
+}
+
+// grass, dirt, sand, snow: not water (blue), not tarmac (grey and dark), not lava or neon
+function natural(c) {
+  const hsl = {}; c.getHSL(hsl);
+  if (hsl.l < 0.12) return false;
+  if (hsl.h > 0.5 && hsl.h < 0.72 && hsl.s > 0.3) return false;             // water, ice-blue
+  if (hsl.s < 0.12 && hsl.l < 0.7) return false;                             // asphalt, stone floors
+  return true;
+}
+
+function candidates(scene) {
+  const out = [], b = new THREE.Box3(), s = new THREE.Vector3();
+  scene.traverse((o) => {
+    if (!o.isMesh || !o.geometry || o.isInstancedMesh || o.userData.backdrop || o.userData.look || o.userData.voidFloor || o.userData.detail) return;
+    for (let q = o; q; q = q.parent) if (q.userData.body || q.userData.cast || q.userData.castModel) return;
+    const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    if (!m || m.transparent || m.isShaderMaterial || m.isMeshBasicMaterial) return;
+    b.setFromObject(o).getSize(s);
+    const area = s.x * s.z;
+    if (area < 4 || area > 40000 || s.y > Math.max(s.x, s.z) * 0.8) return;   // flat-ish things of real size
+    const c = surfaceColor(o);
+    if (!c || !natural(c)) return;
+    out.push({ o, box: b.clone(), area, color: c });
+  });
+  return out;
+}
+
+function tuftGeometry() {
+  const g = new THREE.ConeGeometry(0.05, 0.32, 3, 1);
+  g.translate(0, 0.16, 0);
+  const parts = [];
+  for (const [x, z, r, t] of [[0, 0, 0, 0], [0.06, 0.02, 0.35, 0.3], [-0.05, 0.04, -0.3, -0.25], [0.01, -0.06, 0.2, 0.1]]) {
+    const p = g.clone(); p.rotateZ(r); p.rotateX(t); p.translate(x, 0, z); parts.push(p);
+  }
+  return merge(parts);
+}
+
+function merge(geos) {
+  const flat = geos.map((g) => { const gi = g.index ? g.toNonIndexed() : g; gi.computeVertexNormals(); return gi; });
+  let n = 0; for (const g of flat) n += g.attributes.position.count;
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let k = 0;
+  for (const gi of flat) {
+    pos.set(gi.attributes.position.array, k * 3); nor.set(gi.attributes.normal.array, k * 3); k += gi.attributes.position.count;
+  }
+  const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(pos.slice(0, k * 3), 3)); out.setAttribute('normal', new THREE.BufferAttribute(nor.slice(0, k * 3), 3));
+  return out;
+}
+
+export function detailTick(game, frame) {
+  if (typeof window !== 'undefined' && window.PROSPER_DETAIL === false) return;
+  if ((game.polish || {}).detail === false || game._detail === game.scene) return;
+  const now = performance.now();
+  if (!game._detT0) game._detT0 = now;
+  if (frame < 3 || now - game._detT0 < 1200) return;      // after the level is built (time, not frames: slow machines)
+  game._detail = game.scene;
+  const scene = game.scene, list = candidates(scene);
+  if (!list.length) return;
+  const total = list.reduce((a, c) => a + Math.min(c.area, 900), 0);
+  const per = Math.min(2.2, MAX / Math.max(1, total));      // instances per square unit
+  let seed = 1234567; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), hitTargets = list.map((c) => c.o);
+  const tufts = [], flowers = [], pebbles = [];
+  for (const c of list) {
+    const n = Math.round(Math.min(c.area, 900) * per);
+    for (let i = 0; i < n; i++) {
+      const x = c.box.min.x + rnd() * (c.box.max.x - c.box.min.x), z = c.box.min.z + rnd() * (c.box.max.z - c.box.min.z);
+      ray.set(new THREE.Vector3(x, c.box.max.y + 2, z), down);
+      const h = ray.intersectObjects(hitTargets, false)[0];
+      if (!h || h.object !== c.o || !h.face) continue;
+      const nrm = h.face.normal.clone().transformDirection(c.o.matrixWorld);
+      if (nrm.y < 0.85) continue;                                            // tops only, not cliff sides
+      const r = rnd(), item = { p: h.point, s: 0.45 + rnd() * 0.6, ry: rnd() * Math.PI * 2, c: c.color };
+      (r < 0.72 ? tufts : r < 0.84 ? flowers : pebbles).push(item);
+    }
+  }
+  const add = (geo, mat, items, tint) => {
+    if (!items.length) return;
+    const im = new THREE.InstancedMesh(geo, mat, items.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color();
+    items.forEach((it, i) => {
+      q.setFromEuler(e.set(0, it.ry, 0));
+      m4.compose(it.p, q, new THREE.Vector3(it.s, it.s, it.s));
+      im.setMatrixAt(i, m4);
+      im.setColorAt(i, tint(it, col));
+    });
+    im.castShadow = false; im.receiveShadow = true; im.userData.detail = true; im.userData.lookSkip = true; im.frustumCulled = false;
+    scene.add(im);
+  };
+  const hsl = {};
+  add(tuftGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.9 }), tufts, (it, col) => {
+    it.c.getHSL(hsl); return col.setHSL(hsl.h + (rnd() - 0.5) * 0.05, Math.min(1, hsl.s * 1.25 + 0.05), Math.max(0.1, Math.min(0.5, hsl.l * (0.5 + rnd() * 0.25))));   // darker than the ground: tufts read as depth, not as frost
+  });
+  const FLOWER = [0xffffff, 0xffd84a, 0xff7aa8, 0xb48cff, 0xff8a3a];
+  const fg = new THREE.IcosahedronGeometry(0.07, 0); fg.translate(0, 0.2, 0);
+  add(fg, new THREE.MeshStandardMaterial({ roughness: 0.6 }), flowers, (it, col) => col.setHex(FLOWER[Math.floor(rnd() * FLOWER.length)]));
+  const pg = new THREE.DodecahedronGeometry(0.1, 0); pg.scale(1, 0.55, 1);
+  add(pg, new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), pebbles, (it, col) => col.setHSL(0.08, 0.06, 0.45 + rnd() * 0.2));
+}
