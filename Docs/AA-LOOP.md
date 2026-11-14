@@ -209,3 +209,13 @@ gradient PMREM) since it is cheap; then pursue asset quality.
   category gains don't move it until several land together.
 - Runtime already has GTAO and a RoomEnvironment (Polish.js) but the env intensity is 0.22. Next: A/B env 0.55 with
   halved hemi on aa01/aa10 (cheap), then focus on model quality. AA count 0/10.
+
+### 11:14 tick
+- New capture hook: `AA_INIT` env runs a JS snippet before the page (quick runtime experiments without rebuilds).
+- Env-map A/B (environmentIntensity 0.55, hemi x0.5, via AA_INIT), 2 runs each: aa01 base 5.5/6.0 vs env 6.0/6.0;
+  aa10 base 5.5/5.5 vs env 5.0/5.5. Neutral. Not adopted.
+- New CC0 source reachable: Poly Haven API (api.polyhaven.com, dl.polyhaven.org; needs a non-default User-Agent).
+  522 scanned models, plus PBR textures and HDRIs. Trees are 1.5-6 M triangles (unusable in a browser game);
+  rocks/shrubs/ferns are 6-66 k. Showcase v5 with scanned rocks, boulders, shrubs, ferns mixed into the low-poly
+  scene: 6.0 / 5.5 (vs v4 6.0 / 6.0). The photoreal scans clash with the stylised scene. Not adopted.
+- Remaining idea from this source: PBR ground textures and HDRI skies/environment, which suit any style. AA 0/10.
