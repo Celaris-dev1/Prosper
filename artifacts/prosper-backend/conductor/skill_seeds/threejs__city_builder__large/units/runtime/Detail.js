@@ -63,6 +63,32 @@ function merge(geos) {
   return out;
 }
 
+// Large natural surfaces get world-space noise in their albedo (patches of lighter and darker grass, a little hue drift),
+// so a flat mint slab reads as ground. Each such mesh gets its own material copy; nothing else is touched.
+const NOISE = `
+  float dHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float dNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+    return mix(mix(dHash(i), dHash(i+vec2(1,0)), f.x), mix(dHash(i+vec2(0,1)), dHash(i+vec2(1,1)), f.x), f.y); }
+  float dFbm(vec2 p){ return dNoise(p)*0.55 + dNoise(p*2.3+7.1)*0.3 + dNoise(p*5.1-3.7)*0.15; }`;
+function noiseGround(o) {
+  if (o.userData.noised) return;
+  o.userData.noised = true;
+  const src = Array.isArray(o.material) ? o.material[0] : o.material;
+  const m = src.clone();
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDetW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDetW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vDetW;' + NOISE)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float dn = dFbm(vDetW.xz * 0.32);
+        float dd = dNoise(vDetW.xz * 2.6);
+        diffuseColor.rgb *= 0.82 + 0.3 * dn + 0.06 * (dd - 0.5);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 1.0, 0.86), smoothstep(0.55, 0.8, dn) * 0.5);`);
+  };
+  m.customProgramCacheKey = () => 'prosper-ground-noise';
+  if (Array.isArray(o.material)) { o.material = o.material.slice(); o.material[0] = m; } else o.material = m;
+}
+
 export function detailTick(game, frame) {
   if (typeof window !== 'undefined' && window.PROSPER_DETAIL === false) return;
   if ((game.polish || {}).detail === false || game._detail === game.scene) return;
@@ -72,6 +98,7 @@ export function detailTick(game, frame) {
   game._detail = game.scene;
   const scene = game.scene, list = candidates(scene);
   if (!list.length) return;
+  for (const c of list) { try { noiseGround(c.o); } catch (e) { /* keep the plain material */ } }
   const total = list.reduce((a, c) => a + Math.min(c.area, 900), 0);
   const per = Math.min(2.2, MAX / Math.max(1, total));      // instances per square unit
   let seed = 1234567; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
