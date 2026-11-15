@@ -52,8 +52,8 @@ const flatten = (o) => { o.updateMatrixWorld(true); const by = new Map();
     if (g.index) g = g.toNonIndexed(); if (!g.attributes.normal) g.computeVertexNormals(); g.morphAttributes = {}; (by.get(m.material) || by.set(m.material, []).get(m.material)).push(g); });
   const out = new THREE.Group(); for (const [mat, gs] of by) { const ok = gs.filter((g) => !!g.attributes.uv === !!gs[0].attributes.uv); const mg = ok.length > 1 ? mergeGeometries(ok) : ok[0]; if (!mg) continue;
     const mm = new THREE.Mesh(mg, mat); mm.castShadow = mm.receiveShadow = true; out.add(mm); } return out; };
-const fitH = (o, h) => { const w = new THREE.Group(); const b = new THREE.Box3().setFromObject(o), z = b.getSize(new THREE.Vector3()); o.scale.multiplyScalar(h / Math.max(z.y, 1e-3));
-  const b2 = new THREE.Box3().setFromObject(o), c = b2.getCenter(new THREE.Vector3()); o.position.sub(new THREE.Vector3(c.x, b2.min.y, c.z)); w.add(o); return w; };
+const fitH = (o, h) => { const w = new THREE.Group(); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o, true), z = b.getSize(new THREE.Vector3()); o.scale.multiplyScalar(h / Math.max(z.y, 1e-3));
+  o.updateMatrixWorld(true); const b2 = new THREE.Box3().setFromObject(o, true), c = b2.getCenter(new THREE.Vector3()); o.position.sub(new THREE.Vector3(c.x, b2.min.y, c.z)); w.add(o); return w; };
 
 // ---------- islands ----------
 const tops = [];
@@ -162,13 +162,15 @@ async function loadModels() {
     const x = is.cx + Math.cos(a) * d, z = is.cz + Math.sin(a) * d, y = (groundY(x, z) ?? is.h) + 1.1;
     const s = sbase ? sbase.clone() : new THREE.Mesh(new THREE.OctahedronGeometry(.4), starM); s.position.set(x, y, z); s.userData.y0 = y; scene.add(s); stars.push(s); }
   // patrolling enemies
-  const eg = got['character-enemy']; const ebase = eg ? fitH(flatten(prep(eg.scene)), 2.2) : null;
+  const eg = got['character-enemy']; const ebase = eg ? fitH(flatten(prep(eg.scene)), 2.6) : null;
   if (ebase) ebase.traverse((m) => { if (m.isMesh && m.material) { m.material = m.material.clone(); m.material.emissive = new THREE.Color(0x6a4a30); m.material.emissiveMap = m.material.map; m.material.emissiveIntensity = 0.9; } });
   const nE = { easy: 3, normal: 5, hard: 8 }[CFG.difficulty] || 5;
   for (let i = 0; i < nE; i++) { const is = ISLES[1 + (i % (ISLES.length - 1))];
     const e = ebase ? ebase.clone() : new THREE.Mesh(new THREE.DodecahedronGeometry(.8), new THREE.MeshStandardMaterial({ color: 0x7a6a5a, flatShading: true }));
-    const em = new THREE.MeshBasicMaterial({ color: 0xff7a1a }); for (const x of [-0.2, 0.2]) { const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), em); eye.position.set(x, 1.6, 0.55); e.add(eye); }
-    e.userData = { is, a: rnd() * 6.28, sp: (.35 + rnd() * .3) * (CFG.difficulty === 'hard' ? 1.4 : 1), rr: is.r * (.35 + rnd() * .3) }; e.name = 'golem'; e.userData.body = true; scene.add(e); enemies.push(e); }
+    const em = new THREE.MeshBasicMaterial({ color: 0xff4a1a, toneMapped: false }); for (const x of [-0.24, 0.24]) { const eye = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), em); eye.scale.set(1.3, .7, .6); eye.position.set(x, 1.9, 0.62); e.add(eye); }
+    // danger ring on the ground so the patrol reads as a threat from afar
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.45, 32), new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: .55, depthWrite: false, toneMapped: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = .06; e.add(ring); e.userData.ring = ring;
+    e.userData = { ring: e.userData.ring, is, a: rnd() * 6.28, sp: (.35 + rnd() * .3) * (CFG.difficulty === 'hard' ? 1.4 : 1), rr: is.r * (.35 + rnd() * .3) }; e.name = 'golem'; e.userData.body = true; scene.add(e); enemies.push(e); }
 }
 
 // ---------- input & loop ----------
@@ -209,7 +211,7 @@ function frame(now) {
   for (let i = sparks.length - 1; i >= 0; i--) { const m = sparks[i]; m.userData.t += dt; m.userData.v.y -= 9 * dt; m.position.addScaledVector(m.userData.v, dt); m.material.opacity = 1 - m.userData.t / .8; if (m.userData.t > .8) { scene.remove(m); sparks.splice(i, 1); } }
   S.hurt = Math.max(0, S.hurt - dt);
   for (const e of enemies) { const u = e.userData; u.a += dt * u.sp; const x = u.is.cx + Math.cos(u.a) * u.rr, z = u.is.cz + Math.sin(u.a) * u.rr;
-    e.position.set(x, groundY(x, z) ?? u.is.h, z); e.rotation.y = -u.a; e.scale.y = 1 + Math.sin(t * 6) * .03;
+    e.position.set(x, groundY(x, z) ?? u.is.h, z); e.rotation.y = -u.a; e.scale.y = 1 + Math.sin(t * 6) * .03; e.rotation.z = Math.sin(t * 6) * .06; if (u.ring) u.ring.material.opacity = .35 + Math.sin(t * 5) * .2;
     if (play && !S.hurt && e.position.distanceTo(hero.position) < 1.4) { S.hurt = 1.2; S.lives--; vy = 6; hero.position.addScaledVector(dir, -2);
       if (S.lives <= 0) { S.mode = 'lost'; show('Out of lives', 'Press Enter to try again'); } } }
   hero.visible = !(S.hurt > 0 && Math.floor(t * 12) % 2);

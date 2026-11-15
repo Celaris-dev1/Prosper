@@ -567,3 +567,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Replaced the grey hazard and edge boxes with detailed AC units (louvres, caged fan, LED, duct). Raised the camera so the roof steps no longer hide the runner.
 - Judged 3 times: 6.0, 6.0, 6.0. Models moved from 4.5 to 5.0. The runner gate passes (playable). No net gain yet: the models category still caps the score.
 - AA count: 0/10.
+
+### 21:14 UTC tick
+- Sky Islands with the CC0 robot as hero: 7.0, 6.5, 7.0. No gain, so the robot was reverted. The skinned `fitH` fix is kept.
+- Golem readability (the top complaint from the judges): bigger golems (2.6 m), larger bloom-lit eyes, a pulsing red danger ring and a sway while walking. Judged 3 times: 7.0, 7.0, 7.0 (stable). Models moved from 6.0-6.5 to 6.5-7.0, art direction is 7.0-7.5, and world is the lowest at 6.5-7.0.
+- AA count: 0/10.
