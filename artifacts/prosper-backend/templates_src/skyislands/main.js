@@ -112,7 +112,7 @@ for (let i = 0; i < 16; i++) { const parts = []; for (let k = 0; k < 5; k++) { c
 
 // ---------- HUD ----------
 const hud = document.createElement('div');
-hud.style.cssText = 'position:fixed;left:16px;top:12px;font:600 18px system-ui;color:#fff;text-shadow:0 2px 4px #0008;pointer-events:none';
+hud.style.cssText = 'position:fixed;left:16px;top:14px;right:16px;display:flex;justify-content:space-between;align-items:center;font:800 20px system-ui;letter-spacing:.5px;color:#fff;pointer-events:none';
 document.body.appendChild(hud);
 const overlay = document.createElement('div');
 overlay.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 44px system-ui;color:#fff;text-shadow:0 3px 8px #0009;background:#0003';
@@ -120,7 +120,7 @@ document.body.appendChild(overlay);
 const show = (title, sub) => { overlay.innerHTML = `<div>${title}</div><div style="font-size:20px;margin-top:10px">${sub}</div>`; overlay.style.display = 'flex'; };
 
 // ---------- game state ----------
-const S = { mode: 'title', stars: 0, total: CFG.stars, lives: CFG.lives, checkpoint: new THREE.Vector3(0, 0, 4), hurt: 0 };
+const S = { mode: 'title', time: 0, stars: 0, total: CFG.stars, lives: CFG.lives, checkpoint: new THREE.Vector3(0, 0, 4), hurt: 0 };
 window.__prosperState = S;
 const hero = new THREE.Group(); hero.name = 'player'; hero.userData.body = true; scene.add(hero);
 const blob = new THREE.Mesh(new THREE.CircleGeometry(.6, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .25, depthWrite: false }));
@@ -170,7 +170,7 @@ function start() { if (S.mode === 'won' || S.mode === 'lost') { location.reload(
 function respawn() { hero.position.copy(S.checkpoint); hero.rotation.y = Math.PI; vy = 0; }
 const comp = new EffectComposer(R); comp.addPass(new RenderPass(scene, cam));
 { const ao = new GTAOPass(scene, cam, innerWidth, innerHeight); ao.updateGtaoMaterial({ radius: 0.6, distanceFallOff: 1, thickness: 1.5 }); ao.blendIntensity = 0.9; comp.addPass(ao); }
-comp.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .55, .5, .82)); comp.addPass(new OutputPass());
+comp.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .38, .45, .9)); comp.addPass(new OutputPass());
 comp.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader: 'uniform sampler2D tDiffuse;varying vec2 v;void main(){vec3 c=texture2D(tDiffuse,v).rgb;float l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,1.15);c=pow(c,vec3(1.06));c*=mix(.78,1.,smoothstep(.95,.35,length(v-.5)*1.3));gl_FragColor=vec4(c,1.);}' }));
 let t0 = performance.now(), vy = 0;
@@ -207,7 +207,11 @@ function frame(now) {
   cam.position.lerp(want, .1); const eyeY = groundY(cam.position.x, cam.position.z); if (eyeY !== null && cam.position.y < eyeY + 1) cam.position.y = eyeY + 1;
   cam.lookAt(hero.position.clone().add(new THREE.Vector3(0, 0.6, 0)).addScaledVector(dir, 4));
   sun.position.copy(hero.position).add(new THREE.Vector3(-40, 28, -10)); sun.target.position.copy(hero.position);
-  hud.textContent = `★ ${S.stars} / ${S.total}   ${'♥'.repeat(Math.max(0, S.lives))}`;
+  if (play) S.time += dt;
+  { const pill = 'background:linear-gradient(180deg,#0000004d,#00000073);border:2px solid #ffffff40;border-radius:999px;padding:6px 16px;text-shadow:0 2px 3px #0009;box-shadow:0 4px 12px #0003';
+    const ac = CFG.accent || '#ffd23f', m = Math.floor(S.time / 60), sec = String(Math.floor(S.time % 60)).padStart(2, '0');
+    const html = `<span style="${pill}"><span style="color:${ac}">★</span> ${S.stars} / ${S.total}</span><span style="${pill}">⏱ ${m}:${sec}</span><span style="${pill};color:#ff5a6e">${'♥'.repeat(Math.max(0, S.lives))}<span style="color:#ffffff40">${'♥'.repeat(Math.max(0, CFG.lives - S.lives))}</span></span>`;
+    if (html !== hud.__h) { hud.innerHTML = html; hud.__h = html; } }
   comp.render(); requestAnimationFrame(frame);
 }
 

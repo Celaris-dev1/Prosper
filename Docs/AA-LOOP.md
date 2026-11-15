@@ -449,3 +449,9 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - The gate's budget is 400 draw calls and 400k triangles; the seed peaked at 1,623 draw calls and 500k triangles. Fixed by merging model parts by material at load, merging the clouds, dropping the 74k-face bush and halving the tree count.
   - Result: the gate reports "playable" at 109 draw calls and 295k triangles. AA judged 4 times: 7.0, 7.0, 7.0, 7.0.
   - A new `.castlock` file in asset_manifest stops the kit-cast step from replacing the generated cast. In sky2 it had swapped in a spinning log and a gold coin.
+- Unattended pipeline runs of aa01 on Sky Islands:
+  - sky3 scored 6.5 (Kimi 7.0, GLM 6.0). All three shots showed the title, because Enter pressed while config.json loaded started play and the title then reappeared. Fixed.
+  - sky4 scored 6.5 (Kimi 6.0, GLM 7.0). The judges asked for the brief's timer, coins and beetles, and for softer bloom.
+- The template now has a pill-style HUD with a star count, a timer and hearts (spent hearts shown faded), and softer bloom (0.38, threshold 0.9).
+  - Judged 4 times against the aa01 brief: 7.0, 6.5, 7.0, 7.0, a mean of 6.9. HUD is 7–8 and lighting 6.5–7.
+  - Models stay at 6.5 until gencast can theme the cast to the brief again. The quota resets at about 06:00 UTC.
