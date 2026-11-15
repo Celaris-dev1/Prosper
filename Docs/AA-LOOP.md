@@ -461,3 +461,26 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - The judges keep asking for the brief's own content: coins, beetles and logs. Brief-themed gencast should close that gap once the quota returns.
   - Started baseline base2 for aa02–aa12 under PROSPER_AA_PREFER=1 and PROSPER_GENCAST=1, to choose the next family to get an AA template.
 - AA count: 0/10.
+- Baseline base2 (aa02–aa12, unattended, current pipeline):
+
+  | Brief | Game | Score |
+  |---|---|---|
+  | aa02 | Canyon Kart | 5.0 |
+  | aa03 | Neon Arena | 4.5 |
+  | aa04 | Star Freight | 5.0 |
+  | aa05 | Frost Keep | 3.0 |
+  | aa06 | Reef Diver | 4.0 |
+  | aa07 | Dungeon Delve | 4.5 |
+  | aa08 | Harbor Raid | 5.0 |
+  | aa09 | Mech Siege | 3.0 |
+  | aa10 | Lumber Valley | 5.0 |
+  | aa11 | Rooftop Run | 5.0 |
+  | aa12 | Golf Isle | 4.0 |
+
+  - AA count 0/11. Models (2–5) and lighting (2–5) are lowest across the board.
+  - Plan: split the Sky Islands look into a shared "AA scene kit":
+    - sky, fog, sun with soft shadows, bloom, grade;
+    - noise terrain with vertex-colour patches and instanced grass;
+    - flattening of generated models;
+    - the pill HUD.
+  - Then put each family's gameplay on top of the kit. Golf Isle (aa12) and Lumber Valley (aa10) come first, because they share the outdoor island and meadow world.
