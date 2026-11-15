@@ -14,7 +14,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { installProbe } from '../prosper/prosper-probe.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-const CFG = { title: 'SKY ISLANDS', stars: 12, lives: 3, difficulty: 'normal', accent: '#ffd23f', character: 'hero' };
+const CFG = { title: 'SKY ISLANDS', pickup: 'star', stars: 12, lives: 3, difficulty: 'normal', accent: '#ffd23f', character: 'hero' };
 const BASE = './asset_manifest/';
 
 // ---------- renderer, scene, light ----------
@@ -125,7 +125,9 @@ window.__prosperState = S;
 const hero = new THREE.Group(); hero.name = 'player'; hero.userData.body = true; scene.add(hero);
 const blob = new THREE.Mesh(new THREE.CircleGeometry(.6, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .25, depthWrite: false }));
 blob.rotation.x = -Math.PI / 2; scene.add(blob);
-const stars = [], enemies = [];
+const stars = [], enemies = [], sparks = [];
+const sparkM = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true });
+function burst(p) { for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(new THREE.OctahedronGeometry(.07), sparkM.clone()); m.position.copy(p); const a = i / 14 * 6.283; m.userData.v = new THREE.Vector3(Math.cos(a) * 3, 2 + Math.random() * 3, Math.sin(a) * 3); m.userData.t = 0; scene.add(m); sparks.push(m); } }
 let mixer = null, runA = null, idleA = null;
 
 async function loadModels() {
@@ -146,8 +148,16 @@ async function loadModels() {
   if (got.tree) { const ft = fitH(flatten(prep(got.tree.scene.clone())), 6); const fx = -7, fz = -2; ft.position.set(fx, groundY(fx, fz) ?? 0, fz); ft.rotation.y = 0.8; scene.add(ft); } deco('rock', 1.1, 3); deco('chest', 0.9, 0.4);
   // stars along the route
   const sg = got.star; const starM = new THREE.MeshStandardMaterial({ color: 0xffc83a, metalness: .3, roughness: .35, emissive: 0xffa000, emissiveIntensity: .5 });
-  const sbase = sg ? fitH(flatten(prep(sg.scene)), 1.2) : null;
-  if (sbase) sbase.traverse((m) => { if (m.isMesh && m.material) { m.material.emissive = new THREE.Color(0xffa000); m.material.emissiveIntensity = 1.1; } });
+  // pickup knob: 'star' uses the star model; 'coin' and 'gem' are built here (polished gold coin with a stamped rim, faceted gem)
+  const gold = new THREE.MeshStandardMaterial({ color: 0xe0a020, metalness: .85, roughness: .32, emissive: 0x3a2000, emissiveIntensity: .2, envMapIntensity: 2.2 });
+  const coin = () => { const g = new THREE.Group(); const body = new THREE.Mesh(new THREE.CylinderGeometry(.42, .42, .14, 40), gold); body.rotation.x = Math.PI / 2;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(.42, .04, 10, 40), gold); const star = new THREE.Mesh(new THREE.CylinderGeometry(.2, .2, .11, 5), gold); star.rotation.x = Math.PI / 2;
+    g.add(body, rim, star); g.position.y = .5; g.rotation.set(.35, 0, .2); const w = new THREE.Group(); w.add(g); w.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return w; };
+  const gem = () => { const g = new THREE.Mesh(new THREE.OctahedronGeometry(.4, 0), new THREE.MeshStandardMaterial({ color: 0x4fd8ff, metalness: .2, roughness: .1, emissive: 0x0a5a7a, emissiveIntensity: .5, flatShading: true }));
+    g.scale.y = 1.4; g.position.y = .55; g.castShadow = true; const w = new THREE.Group(); w.add(g); return w; };
+  const kind = String(CFG.pickup || 'star').toLowerCase();
+  const sbase = kind === 'coin' ? coin() : kind === 'gem' ? gem() : (sg ? fitH(flatten(prep(sg.scene)), 1.2) : null);
+  if (sbase && kind === 'star') sbase.traverse((m) => { if (m.isMesh && m.material) { m.material.emissive = new THREE.Color(0xffa000); m.material.emissiveIntensity = 0.3; } });
   for (let i = 0; i < S.total; i++) { const is = ISLES[Math.min(ISLES.length - 1, Math.floor(i * ISLES.length / S.total))], a = i * 2.39, d = is.r * (.3 + .4 * ((i * 0.37) % 1));
     const x = is.cx + Math.cos(a) * d, z = is.cz + Math.sin(a) * d, y = (groundY(x, z) ?? is.h) + 1.1;
     const s = sbase ? sbase.clone() : new THREE.Mesh(new THREE.OctahedronGeometry(.4), starM); s.position.set(x, y, z); s.userData.y0 = y; scene.add(s); stars.push(s); }
@@ -194,8 +204,9 @@ function frame(now) {
   else hero.children[0] && (hero.children[0].position.y = f ? Math.abs(Math.sin(t * 10)) * .08 : 0);
   blob.position.set(hero.position.x, (gy ?? -50) + .03, hero.position.z);
   for (const s of stars) { if (!s.visible) continue; s.rotation.y = t * 2; s.position.y = s.userData.y0 + Math.sin(t * 2 + s.position.x) * .15;
-    if (play && s.position.distanceTo(hero.position.clone().add(new THREE.Vector3(0, 1, 0))) < 1.3) { s.visible = false; S.stars++;
+    if (play && s.position.distanceTo(hero.position.clone().add(new THREE.Vector3(0, 1, 0))) < 1.3) { s.visible = false; S.stars++; burst(s.position);
       if (S.stars >= S.total) { S.mode = 'won'; show('All stars found!', 'Press Enter to play again'); } } }
+  for (let i = sparks.length - 1; i >= 0; i--) { const m = sparks[i]; m.userData.t += dt; m.userData.v.y -= 9 * dt; m.position.addScaledVector(m.userData.v, dt); m.material.opacity = 1 - m.userData.t / .8; if (m.userData.t > .8) { scene.remove(m); sparks.splice(i, 1); } }
   S.hurt = Math.max(0, S.hurt - dt);
   for (const e of enemies) { const u = e.userData; u.a += dt * u.sp; const x = u.is.cx + Math.cos(u.a) * u.rr, z = u.is.cz + Math.sin(u.a) * u.rr;
     e.position.set(x, groundY(x, z) ?? u.is.h, z); e.rotation.y = -u.a; e.scale.y = 1 + Math.sin(t * 6) * .03;
@@ -210,7 +221,7 @@ function frame(now) {
   if (play) S.time += dt;
   { const pill = 'background:linear-gradient(180deg,#0000004d,#00000073);border:2px solid #ffffff40;border-radius:999px;padding:6px 16px;text-shadow:0 2px 3px #0009;box-shadow:0 4px 12px #0003';
     const ac = CFG.accent || '#ffd23f', m = Math.floor(S.time / 60), sec = String(Math.floor(S.time % 60)).padStart(2, '0');
-    const html = `<span style="${pill}"><span style="color:${ac}">★</span> ${S.stars} / ${S.total}</span><span style="${pill}">⏱ ${m}:${sec}</span><span style="${pill};color:#ff5a6e">${'♥'.repeat(Math.max(0, S.lives))}<span style="color:#ffffff40">${'♥'.repeat(Math.max(0, CFG.lives - S.lives))}</span></span>`;
+    const html = `<span style="${pill}"><span style="color:${ac}">${({ coin: '●', gem: '◆' })[String(CFG.pickup).toLowerCase()] || '★'}</span> ${S.stars} / ${S.total}</span><span style="${pill}">⏱ ${m}:${sec}</span><span style="${pill};color:#ff5a6e">${'♥'.repeat(Math.max(0, S.lives))}<span style="color:#ffffff40">${'♥'.repeat(Math.max(0, CFG.lives - S.lives))}</span></span>`;
     if (html !== hud.__h) { hud.innerHTML = html; hud.__h = html; } }
   comp.render(); requestAnimationFrame(frame);
 }

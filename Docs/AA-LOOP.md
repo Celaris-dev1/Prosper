@@ -534,3 +534,9 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - A closer chase camera on Sky Islands (5.6 back, 3.6 up, was 7.5 and 5.2): 7.0, 7.0, 7.0, 7.0. Models rose to 7.0 (from 6.5), art direction to 7.0–7.5 and camera to 7.0–7.5. The judges' overall still reads 7.0.
   - Even closer (4.6 and 2.8): the same.
   - The 5.6 camera on Lumber Valley: 6.0, 6.0, 6.0, no change; kept.
+- 16:14 tick, Sky Islands:
+  - The judges' common ask was that the stars read as blown-out white glows and the brief wants coins.
+  - Added a `pickup` knob (star, coin or gem). The coin is a tilted, polished gold coin with a stamped rim; the gem is a faceted crystal. The HUD icon follows the knob.
+  - Star glow cut from 1.1 to 0.3. A sparkle burst plays on collect.
+  - Coin variant against aa01: 7.0, 6.5, 7.0, 7.0, then after shading fixes 7.0 ×4. Star default: 7.0, 7.0. Gate passes.
+  - The overall score holds at 7.0. Categories sit at 6.5–8.0, and lighting and models (6.5–7.0) are the ones short of 7.5.
