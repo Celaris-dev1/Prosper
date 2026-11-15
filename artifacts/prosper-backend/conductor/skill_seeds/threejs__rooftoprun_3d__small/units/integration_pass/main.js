@@ -38,8 +38,8 @@ const neon2 = new THREE.PointLight(0x3fe0ff, 30, 18, 1.6); scene.add(neon2);
 let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
 const prep = (o) => { o.traverse((m) => { if (m.isMesh) { if (m.geometry && !m.geometry.attributes.normal) m.geometry.computeVertexNormals();
   if (m.material && m.material.metalness === 1 && !m.material.metalnessMap) { m.material.metalness = 0; m.material.roughness = 0.8; } m.castShadow = m.receiveShadow = true; } }); return o; };
-const fitH = (o, h) => { const w = new THREE.Group(); const b = new THREE.Box3().setFromObject(o), z = b.getSize(new THREE.Vector3()); o.scale.multiplyScalar(h / Math.max(z.y, 1e-3));
-  const b2 = new THREE.Box3().setFromObject(o), c = b2.getCenter(new THREE.Vector3()); o.position.sub(new THREE.Vector3(c.x, b2.min.y, c.z)); w.add(o); return w; };
+const fitH = (o, h) => { const w = new THREE.Group(); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o, true), z = b.getSize(new THREE.Vector3()); o.scale.multiplyScalar(h / Math.max(z.y, 1e-3));
+  o.updateMatrixWorld(true); const b2 = new THREE.Box3().setFromObject(o, true), c = b2.getCenter(new THREE.Vector3()); o.position.sub(new THREE.Vector3(c.x, b2.min.y, c.z)); w.add(o); return w; };
 // window texture: rows of lit and dark windows, used as the emissive map of every building
 function windowTex(seed, warm) { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#0d0b18'; g.fillRect(0, 0, 64, 128);
   let s = seed; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
@@ -49,6 +49,20 @@ const wins = [windowTex(11, true), windowTex(29, false), windowTex(53, true)];
 const bodyMats = [0x2c2a44, 0x3a2f4a, 0x252c40, 0x3d3550].map((c, i) => new THREE.MeshStandardMaterial({ color: c, roughness: .85, emissive: 0xffffff, emissiveMap: wins[i % 3], emissiveIntensity: .55 }));
 const roofM = new THREE.MeshStandardMaterial({ color: 0x55506a, roughness: .9 }), ledgeM = new THREE.MeshStandardMaterial({ color: 0x7a7490, roughness: .8 });
 const metalM = new THREE.MeshStandardMaterial({ color: 0x8a8ea0, metalness: .6, roughness: .45 }), pipeM = new THREE.MeshStandardMaterial({ color: 0xc8662e, metalness: .4, roughness: .5 });
+// rooftop AC unit: painted body, dark plinth, side louvres, caged fan, status LED and a duct elbow
+const acBodyM = new THREE.MeshStandardMaterial({ color: 0x6d7690, metalness: .5, roughness: .5 }), acDarkM = new THREE.MeshStandardMaterial({ color: 0x23232e, metalness: .3, roughness: .7 });
+const ledM = new THREE.MeshBasicMaterial({ color: 0x3dff9a, toneMapped: false });
+function acUnit(w, h, d, fanR) { const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(w + .12, .12, d + .12), acDarkM); base.position.y = .06; g.add(base);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h - .12, d), acBodyM); body.position.y = .12 + (h - .12) / 2; g.add(body);
+  const lg = new THREE.BoxGeometry(.03, .05, d * .82), n = Math.max(4, Math.floor(h * 7));
+  const lou = new THREE.InstancedMesh(lg, acDarkM, n * 2); const m4 = new THREE.Matrix4(); let i = 0;
+  for (const sx of [-1, 1]) for (let k = 0; k < n; k++) { m4.makeTranslation(sx * (w / 2 + .015), .25 + k * (h - .4) / n, 0); lou.setMatrixAt(i++, m4); } g.add(lou);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(fanR, .05, 6, 20), acDarkM); ring.rotation.x = Math.PI / 2; ring.position.y = h + .02; g.add(ring);
+  const fan = new THREE.Mesh(new THREE.CylinderGeometry(fanR * .95, fanR * .95, .04, 6), acDarkM); fan.position.y = h - .02; g.add(fan); g.userData.fan = fan;
+  const led = new THREE.Mesh(new THREE.BoxGeometry(.08, .08, .02), ledM); led.position.set(w * .3, h * .75, d / 2 + .01); g.add(led);
+  const duct = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .6, 8), metalM); duct.rotation.z = Math.PI / 2; duct.position.set(-w / 2 - .3, .35, d * .2); g.add(duct);
+  return g; }
 const neonCols = [0xff3fa8, 0x3fe0ff, 0xffd23f, 0x8a5bff];
 
 // ---------- distant skyline (static, merged) ----------
@@ -89,14 +103,14 @@ function addSeg() {
     const blink = new THREE.Mesh(new THREE.SphereGeometry(.12, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2a2a, toneMapped: false })); blink.position.copy(ant.position).add(new THREE.Vector3(0, 2.6, 0)); g.add(blink); g.userData.blink = blink; }
   // edge clutter outside the lanes: AC units, crates and glowing skylights
   for (let z = z0 + 2; z < z1 - 2; z += 2.5 + rnd() * 3) { const sx = rnd() < .5 ? -1 : 1, x = sx * (4.3 + rnd() * .9), k = rnd(); let m;
-    if (k < .4) { m = new THREE.Mesh(new THREE.BoxGeometry(1.1, .8, 1.1), metalM); m.position.set(x, y + .4, z); }
+    if (k < .4) { m = acUnit(1.1, .8, 1.1, .35); m.position.set(x, y, z); m.rotation.y = rnd() < .5 ? 0 : Math.PI / 2; }
     else if (k < .7) { m = new THREE.Mesh(new THREE.BoxGeometry(.8, .8, .8), new THREE.MeshStandardMaterial({ color: 0x8a6a44, roughness: .9 })); m.position.set(x, y + .4, z); m.rotation.y = rnd(); }
     else { m = new THREE.Mesh(new THREE.BoxGeometry(1.2, .25, 1.6), new THREE.MeshStandardMaterial({ color: 0x9fe8ff, emissive: 0x5fc8ff, emissiveIntensity: .8 })); m.position.set(x, y + .12, z); }
-    m.castShadow = m.receiveShadow = true; g.add(m); }
+    m.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); g.add(m); }
   scene.add(g); segs.push({ z0, z1, y, g });
   // hazards and coin rows on this roof (none on the first stretch)
   for (let z = z0 + (start ? 25 : 8); z < z1 - 6; z += 9 + rnd() * 7) { const lane = Math.floor(rnd() * 3), type = rnd() < .5 ? 'vent' : 'pipe'; let mesh;
-    if (type === 'vent') { mesh = new THREE.Group(); const box = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.0, 1.4), metalM); box.position.y = .5; const fan = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, .05, 16), new THREE.MeshStandardMaterial({ color: 0x222228 })); fan.position.y = 1.03; mesh.add(box, fan); mesh.userData.fan = fan; mesh.position.set(LANES[lane], y, z); }
+    if (type === 'vent') { mesh = acUnit(1.8, 1.0, 1.4, .5); mesh.position.set(LANES[lane], y, z); }
     else { mesh = new THREE.Group(); const p = new THREE.Mesh(new THREE.CylinderGeometry(.18, .18, W - .8, 12), pipeM); p.rotation.z = Math.PI / 2; p.position.y = 1.25; mesh.add(p);
       for (const sx of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(.2, 1.3, .2), metalM); post.position.set(sx * (W / 2 - .7), .65, 0); mesh.add(post); } mesh.position.set(0, y, z); }
     mesh.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); scene.add(mesh); hazards.push({ type, lane, z, y, mesh }); }
@@ -175,8 +189,8 @@ function frame(now) {
   if (mixer) mixer.update(dt * (P.speed / 10));
   hero.visible = !(S.hurt > 0 && Math.floor(t * 12) % 2);
   // camera behind and above, rising over roof steps
-  const want = new THREE.Vector3(P.x * .6, Math.max(P.y, floor) + 3.4, P.z - 6.5); if (!play) want.set(Math.sin(t * .3) * 4, P.y + 4, P.z - 8);
-  cam.position.lerp(want, play ? .12 : .03); cam.lookAt(P.x * .4, Math.max(P.y, floor) + 1.2, P.z + 8);
+  const want = new THREE.Vector3(P.x * .6, Math.max(P.y, floor) + 4.4, P.z - 7.2); if (!play) want.set(Math.sin(t * .3) * 4, P.y + 4, P.z - 8);
+  cam.position.lerp(want, play ? .12 : .03); cam.lookAt(P.x * .4, Math.max(P.y, floor) + .9, P.z + 7);
   moonL.position.set(P.x - 14, P.y + 26, P.z - 24); fill.position.set(P.x + 1.5, P.y + 3, P.z - 3.5); moonL.target.position.set(P.x, P.y, P.z + 6);
   neon.position.set(-6, P.y + 3, P.z + 6 + Math.sin(t) * 2); neon2.position.set(6, P.y + 3, P.z + 14);
   { const pill = 'background:linear-gradient(180deg,#0000004d,#00000073);border:2px solid #ffffff40;border-radius:999px;padding:6px 16px;text-shadow:0 2px 3px #0009;box-shadow:0 4px 12px #0003';

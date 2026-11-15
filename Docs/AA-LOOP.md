@@ -560,3 +560,10 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 ### 19:20 UTC: unattended aa11 (r9)
 - aa11 Rooftop Run, built unattended from the rooftoprun template: score 6.0 (was 5.0). Not AA: both judges marked the models low (Kimi-K3 4, GLM 5). This waits on the cast regeneration at the quota reset.
 - AA count: 0/10.
+
+### 20:15 UTC tick
+- Rooftop Run: the judges called the old runner a "capsule blob". Swapped in RobotExpressive from the three.js examples (CC0, rigged, with a Running clip).
+- Found a bug: `fitH` sized skinned models from their unskinned bounds, which shrank the robot to 1% of its size. Fixed by measuring the skinned bounds; the other templates still use the old `fitH` until they are rebuilt.
+- Replaced the grey hazard and edge boxes with detailed AC units (louvres, caged fan, LED, duct). Raised the camera so the roof steps no longer hide the runner.
+- Judged 3 times: 6.0, 6.0, 6.0. Models moved from 4.5 to 5.0. The runner gate passes (playable). No net gain yet: the models category still caps the score.
+- AA count: 0/10.
