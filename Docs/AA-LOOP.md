@@ -549,3 +549,10 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
     2. Swap the results into Sky Islands, Golf Isle and Lumber Valley.
     3. Judge each 4 times.
     4. Rerun the unattended briefs.
+- 18:14 tick: Rooftop Run template (threejs__rooftoprun_3d__small, runner_3d, aa_score 6.0; the old runner seed is set to 5.0).
+  - A neon night city drawn in code: window-lit towers from a canvas texture, a merged skyline, moon and stars, a lamp-dotted street below, purple fog and bloom.
+  - Roofs have ledges, water towers, blinking antennas, neon signs, and AC units, crates and skylights along the edges.
+  - Play: three lanes; jump gaps and vents, slide under pipes, gold coin rows, rising speed, three lives. Best score kept in localStorage.
+  - First pass scored 5.5 / 5.0: a black-silhouette runner lit from the front by the moon, brown coins and a bare roof.
+  - Key light moved behind the camera, a warm fill on the runner, brighter coins, edge clutter: 6.0, 6.0, 6.0.
+  - Gate: playable, 226 draw calls. The runner model (4.5–5.5) is the weak point.
