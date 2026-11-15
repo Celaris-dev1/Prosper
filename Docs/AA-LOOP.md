@@ -401,3 +401,11 @@ Decision needed from the owner. AA count 0/10.
   The showcase scores 7.0 because its world is built around the cast.
 - Next: turn the showcase into a real template (sky-islands platformer: star collection, golem patrols,
   checkpoints, HUD, win/lose, gencast slots) so pipeline platformer games start from that scene. AA count 0/10.
+
+## Sky Islands template (threejs__skyislands_3d__small)
+The showcase is now a playable template: `templates_src/skyislands/main.js`, bundled into `conductor/skill_seeds/threejs__skyislands_3d__small/units/main.js`.
+- Gameplay: star collection, golem patrols, checkpoints, lives, fall respawn, and title and win/lose screens.
+- The default model slots hold the generated cast.
+- AA judged it 4 times: 6.5, 7.0, 6.5, 6.0, a mean of 6.5. aa01 scored 5.5–6.0.
+- Lighting (6.0–6.5) and models (6.0–6.5) remain the low categories. The judges keep naming the flat beige horizon band.
+- Next: replace the horizon band with distant islands and a deeper sky gradient, and add rim light.
