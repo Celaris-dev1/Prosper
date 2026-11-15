@@ -442,3 +442,10 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - tests/test_build_skills.py::test_save_find_and_inject was already failing before this change (a Phaser injection assertion); the other 13 tests pass.
   - The generation quota is used up until about 06:00 UTC tomorrow.
   - Next: run aa01 end to end through the pipeline with PROSPER_AA_PREFER=1 and PROSPER_GENCAST=1, without stepping in, to get the first unattended score.
+- First run of aa01 through the pipeline (sky1): it still built from Sky Hop and scored 5.0. The template-first path chooses seeds in template_build.match_seed, not find_build_skill.
+- Fixes so the pipeline can use Sky Islands:
+  - match_seed ranks seeds by aa_score when PROSPER_AA_PREFER=1. The Sky Islands pack now has family platformer_3d and a gated `verified` record.
+  - The seed ships its source as units/integration_pass/main.js, which the merger bundles, together with the pipeline probe (prosper/prosper-probe.js). The hero and golems carry userData.body, so the play gate can see the player move.
+  - The gate's budget is 400 draw calls and 400k triangles; the seed peaked at 1,623 draw calls and 500k triangles. Fixed by merging model parts by material at load, merging the clouds, dropping the 74k-face bush and halving the tree count.
+  - Result: the gate reports "playable" at 109 draw calls and 295k triangles. AA judged 4 times: 7.0, 7.0, 7.0, 7.0.
+  - A new `.castlock` file in asset_manifest stops the kit-cast step from replacing the generated cast. In sky2 it had swapped in a spinning log and a gold coin.

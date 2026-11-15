@@ -10,6 +10,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { installProbe } from '../prosper/prosper-probe.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const CFG = { title: 'SKY ISLANDS', stars: 12, lives: 3, difficulty: 'normal', accent: '#ffd23f', character: 'hero' };
@@ -21,6 +23,7 @@ R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setSize(innerWidth, innerHeigh
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
 R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.95;
 document.body.style.margin = '0'; document.body.style.overflow = 'hidden'; document.body.appendChild(R.domElement);
+installProbe(R, { sceneName: () => S.mode });   // the pipeline's 3D play gate reads window.__prosper
 const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xd6e2f0, 28, 170);
 const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 400);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
@@ -44,6 +47,11 @@ const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g 
 const fbm = (x, y) => vn(x, y) * .5 + vn(x * 2.1, y * 2.1) * .3 + vn(x * 4.3, y * 4.3) * .2;
 const prep = (o) => { o.traverse((m) => { if (m.isMesh) { if (m.geometry && !m.geometry.attributes.normal) m.geometry.computeVertexNormals();
   if (m.material && m.material.metalness === 1 && !m.material.metalnessMap) { m.material.metalness = 0; m.material.roughness = 0.8; } m.castShadow = m.receiveShadow = true; } }); return o; };
+const flatten = (o) => { o.updateMatrixWorld(true); const by = new Map();
+  o.traverse((m) => { if (!m.isMesh || m.isSkinnedMesh) return; let g = m.geometry.clone().applyMatrix4(m.matrixWorld); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (g.index) g = g.toNonIndexed(); if (!g.attributes.normal) g.computeVertexNormals(); g.morphAttributes = {}; (by.get(m.material) || by.set(m.material, []).get(m.material)).push(g); });
+  const out = new THREE.Group(); for (const [mat, gs] of by) { const ok = gs.filter((g) => !!g.attributes.uv === !!gs[0].attributes.uv); const mg = ok.length > 1 ? mergeGeometries(ok) : ok[0]; if (!mg) continue;
+    const mm = new THREE.Mesh(mg, mat); mm.castShadow = mm.receiveShadow = true; out.add(mm); } return out; };
 const fitH = (o, h) => { const w = new THREE.Group(); const b = new THREE.Box3().setFromObject(o), z = b.getSize(new THREE.Vector3()); o.scale.multiplyScalar(h / Math.max(z.y, 1e-3));
   const b2 = new THREE.Box3().setFromObject(o), c = b2.getCenter(new THREE.Vector3()); o.position.sub(new THREE.Vector3(c.x, b2.min.y, c.z)); w.add(o); return w; };
 
@@ -88,7 +96,7 @@ for (let k = 0; k + 1 < ISLES.length; k++) {
 const water = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshStandardMaterial({ color: 0x5a9bd4, roughness: .25 }));
 water.rotation.x = -Math.PI / 2; water.position.y = -30; scene.add(water);
 const cloudM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: .92 });
-for (let i = 0; i < 16; i++) { const g = new THREE.Group(); for (let k = 0; k < 5; k++) { const b = new THREE.Mesh(new THREE.SphereGeometry(2 + rnd() * 2, 12, 8), cloudM); b.position.set(k * 2.5 - 5, rnd(), rnd() * 2); b.scale.y = .6; g.add(b); }
+for (let i = 0; i < 16; i++) { const parts = []; for (let k = 0; k < 5; k++) { const b = new THREE.SphereGeometry(2 + rnd() * 2, 12, 8); b.scale(1, .6, 1); b.translate(k * 2.5 - 5, rnd(), rnd() * 2); parts.push(b); } const g = new THREE.Mesh(mergeGeometries(parts), cloudM);
   const a = rnd() * 6.28, d = 60 + rnd() * 60; g.position.set(Math.cos(a) * d, -8 + rnd() * 22, Math.sin(a) * d - 40); scene.add(g); }
 // cone grass and flowers (the judges scored the scene lower without them)
 { const tuft = new THREE.ConeGeometry(.06, .45, 3); tuft.translate(0, .22, 0); const flow = new THREE.IcosahedronGeometry(.09, 0); flow.translate(0, .3, 0);
@@ -114,7 +122,7 @@ const show = (title, sub) => { overlay.innerHTML = `<div>${title}</div><div styl
 // ---------- game state ----------
 const S = { mode: 'title', stars: 0, total: CFG.stars, lives: CFG.lives, checkpoint: new THREE.Vector3(0, 0, 4), hurt: 0 };
 window.__prosperState = S;
-const hero = new THREE.Group(); scene.add(hero);
+const hero = new THREE.Group(); hero.name = 'player'; hero.userData.body = true; scene.add(hero);
 const blob = new THREE.Mesh(new THREE.CircleGeometry(.6, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .25, depthWrite: false }));
 blob.rotation.x = -Math.PI / 2; scene.add(blob);
 const stars = [], enemies = [];
@@ -131,26 +139,26 @@ async function loadModels() {
   if (hg && hg.animations && hg.animations.length) { mixer = new THREE.AnimationMixer(hm); const pick = (re) => hg.animations.find((c) => re.test(c.name));
     const r = pick(/run|walk/i), i = pick(/idle/i); if (r) runA = mixer.clipAction(r); if (i) idleA = mixer.clipAction(i); (idleA || runA)?.play(); }
   // scenery
-  const deco = (n, h, count) => { const g = got[n]; if (!g) return; const base = fitH(prep(g.scene), h);
+  const deco = (n, h, count) => { const g = got[n]; if (!g) return; const base = fitH(flatten(prep(g.scene)), h);
     for (const is of ISLES) for (let i = 0; i < count; i++) { const a = rnd() * 6.283, d = (0.45 + rnd() * 0.45) * is.r, x = is.cx + Math.cos(a) * d, z = is.cz + Math.sin(a) * d, y = groundY(x, z);
       if (y === null || Math.abs(x - is.cx) < 2.2 || (h > 2 && Math.hypot(x, z - 6) < 9)) continue; const c = base.clone(); c.position.set(x, y, z); c.rotation.y = rnd() * 6.28; c.scale.setScalar(.8 + rnd() * .5); scene.add(c); } };
-  deco('tree', 4.2, 4);
-  if (got.tree) { const ft = fitH(prep(got.tree.scene.clone()), 6); const fx = -7, fz = -2; ft.position.set(fx, groundY(fx, fz) ?? 0, fz); ft.rotation.y = 0.8; scene.add(ft); } deco('bush', 1.3, 4); deco('rock', 1.1, 3); deco('chest', 0.9, 0.4);
+  deco('tree', 4.2, 2);
+  if (got.tree) { const ft = fitH(flatten(prep(got.tree.scene.clone())), 6); const fx = -7, fz = -2; ft.position.set(fx, groundY(fx, fz) ?? 0, fz); ft.rotation.y = 0.8; scene.add(ft); } deco('rock', 1.1, 3); deco('chest', 0.9, 0.4);
   // stars along the route
   const sg = got.star; const starM = new THREE.MeshStandardMaterial({ color: 0xffc83a, metalness: .3, roughness: .35, emissive: 0xffa000, emissiveIntensity: .5 });
-  const sbase = sg ? fitH(prep(sg.scene), 1.2) : null;
+  const sbase = sg ? fitH(flatten(prep(sg.scene)), 1.2) : null;
   if (sbase) sbase.traverse((m) => { if (m.isMesh && m.material) { m.material.emissive = new THREE.Color(0xffa000); m.material.emissiveIntensity = 1.1; } });
   for (let i = 0; i < S.total; i++) { const is = ISLES[Math.min(ISLES.length - 1, Math.floor(i * ISLES.length / S.total))], a = i * 2.39, d = is.r * (.3 + .4 * ((i * 0.37) % 1));
     const x = is.cx + Math.cos(a) * d, z = is.cz + Math.sin(a) * d, y = (groundY(x, z) ?? is.h) + 1.1;
     const s = sbase ? sbase.clone() : new THREE.Mesh(new THREE.OctahedronGeometry(.4), starM); s.position.set(x, y, z); s.userData.y0 = y; scene.add(s); stars.push(s); }
   // patrolling enemies
-  const eg = got['character-enemy']; const ebase = eg ? fitH(prep(eg.scene), 2.2) : null;
+  const eg = got['character-enemy']; const ebase = eg ? fitH(flatten(prep(eg.scene)), 2.2) : null;
   if (ebase) ebase.traverse((m) => { if (m.isMesh && m.material) { m.material = m.material.clone(); m.material.emissive = new THREE.Color(0x6a4a30); m.material.emissiveMap = m.material.map; m.material.emissiveIntensity = 0.9; } });
   const nE = { easy: 3, normal: 5, hard: 8 }[CFG.difficulty] || 5;
   for (let i = 0; i < nE; i++) { const is = ISLES[1 + (i % (ISLES.length - 1))];
     const e = ebase ? ebase.clone() : new THREE.Mesh(new THREE.DodecahedronGeometry(.8), new THREE.MeshStandardMaterial({ color: 0x7a6a5a, flatShading: true }));
     const em = new THREE.MeshBasicMaterial({ color: 0xff7a1a }); for (const x of [-0.2, 0.2]) { const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), em); eye.position.set(x, 1.6, 0.55); e.add(eye); }
-    e.userData = { is, a: rnd() * 6.28, sp: (.35 + rnd() * .3) * (CFG.difficulty === 'hard' ? 1.4 : 1), rr: is.r * (.35 + rnd() * .3) }; scene.add(e); enemies.push(e); }
+    e.userData = { is, a: rnd() * 6.28, sp: (.35 + rnd() * .3) * (CFG.difficulty === 'hard' ? 1.4 : 1), rr: is.r * (.35 + rnd() * .3) }; e.name = 'golem'; e.userData.body = true; scene.add(e); enemies.push(e); }
 }
 
 // ---------- input & loop ----------

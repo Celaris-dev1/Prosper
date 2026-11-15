@@ -135,7 +135,15 @@ def match_seed(platform: str, genre: str, text: str, scale: str = "small") -> Op
     def score(g: str) -> int:
         w = re.compile(rf"\b{re.escape(g.replace('_', ' '))}")
         return 3 * bool(w.search(title)) + bool(w.search(text.lower())) + 2 * bool(w.search((genre or "").lower()))
-    ranked = sorted(by_genre, key=lambda g: (-(eng == "threejs" and g == fam), -score(g), g))
+    def aa(g: str) -> float:
+        # PROSPER_AA_PREFER=1: the seed with the best measured AA score ("aa_score" in SKILL.json) wins in its family
+        if os.getenv("PROSPER_AA_PREFER", "0") != "1":
+            return 0.0
+        try:
+            return max(float(json.loads((d / "SKILL.json").read_text()).get("aa_score", 0)) for d in by_genre[g].values())
+        except Exception:
+            return 0.0
+    ranked = sorted(by_genre, key=lambda g: (-aa(g), -(eng == "threejs" and g == fam), -score(g), g))
     g = ranked[0]
     if eng != "threejs" and score(g) == 0:
         return None
@@ -426,6 +434,8 @@ def _cast(units: Path, pdir: Path, brief: str, store: Any, pid: str) -> None:
         from conductor import model_shop as ms
         if not ms.enabled():
             return
+        if (units / "asset_manifest" / ".castlock").is_file():
+            return          # the template ships a judged, generated cast (Sky Islands); kit models would lower it
         names = sorted({p.stem for p in units.rglob("*.glb")})
         # templates that build characters in code name them in asset_manifest/castable.json (runtime/Cast.js swaps them)
         castable = {}
