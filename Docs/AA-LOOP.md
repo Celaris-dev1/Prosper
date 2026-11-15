@@ -572,3 +572,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Sky Islands with the CC0 robot as hero: 7.0, 6.5, 7.0. No gain, so the robot was reverted. The skinned `fitH` fix is kept.
 - Golem readability (the top complaint from the judges): bigger golems (2.6 m), larger bloom-lit eyes, a pulsing red danger ring and a sway while walking. Judged 3 times: 7.0, 7.0, 7.0 (stable). Models moved from 6.0-6.5 to 6.5-7.0, art direction is 7.0-7.5, and world is the lowest at 6.5-7.0.
 - AA count: 0/10.
+
+### 22:14 UTC tick
+- Unattended aa01 (r10) with the readable golems: 7.0 from both judges. Not AA.
+- Sky Islands world pass: strata vertex colours on the island undersides, merged hanging roots, more ground tone variation, closer fog, and instanced contact-AO decals under every prop. Judged 6 times: all 7.0. World is now 7.0-7.5, lighting 6.5-7.0 (it dipped to 6.0 before the AO decals) and models 6.5-7.0. The repair gate passes.
+- AA count: 0/10.
