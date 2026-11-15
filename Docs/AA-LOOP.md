@@ -413,3 +413,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - 4 judgings: 6.5, 7.0, 6.5, 6.5, a mean of 6.6.
   - World went from 6.5 to 7.0 in all 4 judgings.
   - Lighting is still 6.0–6.5 and is the blocker.
+- 06:14 tick (each variant judged 4 times):
+  - v3 adds GTAO, a vignette and a grade: 7.0, 6.5, 6.5, 6.5. No gain; lighting stays at 5.5–6.0.
+  - v4 adds a warm emissive lift on the golems (the judges had called them "black blobs"), large-scale ground colour patches with dry spots, warm jittered rock under the distant islands, and darker grass: 6.5, 7.0, 6.5, 7.0. **Mean 6.75, the best so far.** Camera fell to 5.5 because a big tree near spawn blocks the shot.
+  - v5 adds a clear zone round spawn and camera-occlusion fading: camera went to 7.0, but models and world fell, so overall dropped to 6.0. The hero tree was carrying the model score. Reverted to v4.
+  - Next: move the big tree to the side of the shot instead of removing it, and widen the camera's field of view.

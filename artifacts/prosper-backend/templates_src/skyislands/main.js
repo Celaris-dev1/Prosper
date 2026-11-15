@@ -8,6 +8,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const CFG = { title: 'SKY ISLANDS', stars: 12, lives: 3, difficulty: 'normal', accent: '#ffd23f', character: 'hero' };
@@ -29,7 +31,7 @@ const sun = new THREE.DirectionalLight(0xffcf96, 4.4); sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, far: 150 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; scene.add(sun, sun.target);
 const rim = new THREE.DirectionalLight(0x9fc8ff, 1.6); rim.position.set(30, 20, 40); scene.add(rim);
-scene.add(new THREE.HemisphereLight(0x9cc4ff, 0x8a6a4a, 0.55));
+scene.add(new THREE.HemisphereLight(0x9cc4ff, 0x6a4a3a, 0.4));
 const pm = new THREE.PMREMGenerator(R);
 { const env = new THREE.Scene(); env.add(new THREE.Mesh(new THREE.SphereGeometry(10, 16, 8), new THREE.MeshBasicMaterial({ color: 0xbcd4ff, side: THREE.BackSide })));
   scene.environment = pm.fromScene(env, 0.04).texture; scene.environmentIntensity = 0.5; }
@@ -53,7 +55,7 @@ function island(cx, cz, r, h, seed) {
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i), d = Math.hypot(x, z) / r, edge = THREE.MathUtils.smoothstep(1, 0.82, d);
     p.setY(i, (fbm((x + seed) * .12, (z - seed) * .12) - .45) * 1.6 * edge - THREE.MathUtils.smoothstep(d, .9, 1) * .8);
-    const n = fbm(x * .35 + seed, z * .35); c.setHSL(0.22 + n * 0.1, 0.62 + n * 0.15, 0.2 + n * 0.14);
+    const n = fbm(x * .35 + seed, z * .35), m2 = fbm(x * .08 - seed, z * .08); c.setHSL(0.24 + n * 0.08 - m2 * .06, 0.55 + n * 0.2, 0.15 + n * 0.12 + m2 * .08); if (m2 > .62) c.lerp(new THREE.Color(0xb59a5a), (m2 - .62) * 2.2);
     if (d > .93) c.lerp(new THREE.Color(0x8a6a48), (d - .93) / .07); col.push(c.r, c.g, c.b);
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.computeVertexNormals();
@@ -77,9 +79,9 @@ for (let k = 0; k + 1 < ISLES.length; k++) {
     const st = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.2, .5, 9), stoneM); st.position.set(x, THREE.MathUtils.lerp(a.h, b.h, t) - .1, z); st.rotation.y = i;
     st.castShadow = st.receiveShadow = true; scene.add(st); tops.push(st); }
 }
-{ const farM = new THREE.MeshStandardMaterial({ color: 0x6f9a5a, roughness: 1, flatShading: true }), farR = new THREE.MeshStandardMaterial({ color: 0x9a7a62, roughness: 1, flatShading: true });
+{ const farM = new THREE.MeshStandardMaterial({ color: 0x5f9a48, roughness: 1, flatShading: true }), farR = new THREE.MeshStandardMaterial({ color: 0xa87a58, roughness: 1, flatShading: true });
   for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283 + rnd() * .3, d = 110 + rnd() * 70, r = 6 + rnd() * 10, g = new THREE.Group();
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(r, r * .9, 1.5, 10), farM); const bot = new THREE.Mesh(new THREE.ConeGeometry(r * .9, r * 1.4, 10), farR);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(r, r * .9, 1.5, 10), farM); const cg = new THREE.ConeGeometry(r * .9, r * 1.4, 10, 4), cp = cg.attributes.position; for (let q = 0; q < cp.count; q++) { const k = 1 + (hsh(q, i) - .5) * .35; cp.setX(q, cp.getX(q) * k); cp.setZ(q, cp.getZ(q) * k); } cg.computeVertexNormals(); const bot = new THREE.Mesh(cg, farR);
     bot.rotation.x = Math.PI; bot.position.y = -r * .7 - .75; g.add(top, bot);
     for (let k = 0; k < 3; k++) { const t = new THREE.Mesh(new THREE.ConeGeometry(1.5, 4, 6), farM); t.position.set((rnd() - .5) * r, 2.5, (rnd() - .5) * r); g.add(t); }
     g.position.set(Math.cos(a) * d, -6 + rnd() * 26, Math.sin(a) * d - 40); scene.add(g); } }
@@ -96,7 +98,7 @@ for (let i = 0; i < 16; i++) { const g = new THREE.Group(); for (let k = 0; k < 
   const inst = (geo, list, tint) => { const m = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: .9 }), list.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
     list.forEach(([x, y, z, s], i) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28); M.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(s, s, s)); m.setMatrixAt(i, M); m.setColorAt(i, tint(c)); });
     m.receiveShadow = true; scene.add(m); };
-  inst(tuft, T, (c) => c.setHSL(.27 + rnd() * .05, .55, .26 + rnd() * .1));
+  inst(tuft, T, (c) => c.setHSL(.25 + rnd() * .07, .5 + rnd() * .15, .18 + rnd() * .12));
   inst(flow, F, (c) => c.setHex([0xffffff, 0xffd84a, 0xff7aa8, 0xb48cff][Math.floor(rnd() * 4)])); }
 
 // ---------- HUD ----------
@@ -141,6 +143,7 @@ async function loadModels() {
     const s = sbase ? sbase.clone() : new THREE.Mesh(new THREE.OctahedronGeometry(.4), starM); s.position.set(x, y, z); s.userData.y0 = y; scene.add(s); stars.push(s); }
   // patrolling enemies
   const eg = got['character-enemy']; const ebase = eg ? fitH(prep(eg.scene), 2.2) : null;
+  if (ebase) ebase.traverse((m) => { if (m.isMesh && m.material) { m.material = m.material.clone(); m.material.emissive = new THREE.Color(0x6a4a30); m.material.emissiveMap = m.material.map; m.material.emissiveIntensity = 0.9; } });
   const nE = { easy: 3, normal: 5, hard: 8 }[CFG.difficulty] || 5;
   for (let i = 0; i < nE; i++) { const is = ISLES[1 + (i % (ISLES.length - 1))];
     const e = ebase ? ebase.clone() : new THREE.Mesh(new THREE.DodecahedronGeometry(.8), new THREE.MeshStandardMaterial({ color: 0x7a6a5a, flatShading: true }));
@@ -156,7 +159,10 @@ addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.up
 function start() { if (S.mode === 'won' || S.mode === 'lost') { location.reload(); return; } S.mode = 'play'; overlay.style.display = 'none'; }
 function respawn() { hero.position.copy(S.checkpoint); hero.rotation.y = Math.PI; vy = 0; }
 const comp = new EffectComposer(R); comp.addPass(new RenderPass(scene, cam));
+{ const ao = new GTAOPass(scene, cam, innerWidth, innerHeight); ao.updateGtaoMaterial({ radius: 0.6, distanceFallOff: 1, thickness: 1.5 }); ao.blendIntensity = 0.9; comp.addPass(ao); }
 comp.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .3, .4, .95)); comp.addPass(new OutputPass());
+comp.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: 'uniform sampler2D tDiffuse;varying vec2 v;void main(){vec3 c=texture2D(tDiffuse,v).rgb;float l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,1.15);c=pow(c,vec3(1.06));c*=mix(.78,1.,smoothstep(.95,.35,length(v-.5)*1.3));gl_FragColor=vec4(c,1.);}' }));
 let t0 = performance.now(), vy = 0;
 function frame(now) {
   const dt = Math.min(.05, (now - t0) / 1000); t0 = now; const t = now / 1000;
