@@ -418,3 +418,4 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - v4 adds a warm emissive lift on the golems (the judges had called them "black blobs"), large-scale ground colour patches with dry spots, warm jittered rock under the distant islands, and darker grass: 6.5, 7.0, 6.5, 7.0. **Mean 6.75, the best so far.** Camera fell to 5.5 because a big tree near spawn blocks the shot.
   - v5 adds a clear zone round spawn and camera-occlusion fading: camera went to 7.0, but models and world fell, so overall dropped to 6.0. The hero tree was carrying the model score. Reverted to v4.
   - Next: move the big tree to the side of the shot instead of removing it, and widen the camera's field of view.
+- v6 widens the field of view to 62° and offsets the camera left. Camera fell to 4.0–4.5 and the mean to 6.1. Reverted.
