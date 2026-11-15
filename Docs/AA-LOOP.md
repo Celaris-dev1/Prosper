@@ -556,3 +556,7 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - First pass scored 5.5 / 5.0: a black-silhouette runner lit from the front by the moon, brown coins and a bare roof.
   - Key light moved behind the camera, a warm fill on the runner, brighter coins, edge clutter: 6.0, 6.0, 6.0.
   - Gate: playable, 226 draw calls. The runner model (4.5–5.5) is the weak point.
+
+### 19:20 UTC: unattended aa11 (r9)
+- aa11 Rooftop Run, built unattended from the rooftoprun template: score 6.0 (was 5.0). Not AA: both judges marked the models low (Kimi-K3 4, GLM 5). This waits on the cast regeneration at the quota reset.
+- AA count: 0/10.
