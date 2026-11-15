@@ -506,3 +506,9 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - aa12 built from Golf Isle: 7.0 (Kimi 7.0, GLM 7.0). Its baseline was 4.0.
   - The best unattended scores so far. Each is 0.5 short of the 7.5 bar.
   - AA count: 0/10.
+- 12:14 tick: Lumber Valley template (threejs__lumbervalley_3d__small, family survival_coop_3d, aa_score 6.0).
+  - The Sky Islands look as a forest valley ringed by low-poly mountains, with a dirt path to a timber sawmill (plank walls, gable roof, toothed blade, log pile, growing plank stack).
+  - Play: chop trees, which shake, fall and leave stumps; carry up to four logs; saw them into planks and coins; plant saplings that regrow. A bear wanders, chases and knocks logs off your back. Goal screen at 100 planks.
+  - Gate: playable at 38 draw calls and 153k triangles.
+  - AA against the aa10 brief: 5.5 / 6.0, then 6.0 / 6.0, then 6.0 / 6.0 / 6.0. Baseline 5.0.
+  - game_families: lumber and farming words were added to survival_coop_3d. aa10 (genre farming_3d) had fallen through to unknown_3d.
