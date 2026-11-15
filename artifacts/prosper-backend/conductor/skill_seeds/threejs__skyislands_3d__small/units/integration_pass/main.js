@@ -214,7 +214,7 @@ function frame(now) {
 (async () => {
   try { Object.assign(CFG, await (await fetch(BASE + 'config.json')).json()); } catch (e) { /* defaults */ }
   S.total = CFG.stars; S.lives = CFG.lives; hud.style.color = '#fff';
-  show(CFG.title, 'Press Enter or click to start: WASD / arrows to move, Space to jump');
+  if (S.mode === 'title') show(CFG.title, 'Press Enter or click to start: WASD / arrows to move, Space to jump');
   await loadModels(); respawn(); requestAnimationFrame(frame);
   window.__prosperGame = { scene, camera: cam, renderer: R, state: S };
 })();
