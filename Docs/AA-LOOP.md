@@ -409,3 +409,7 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - AA judged it 4 times: 6.5, 7.0, 6.5, 6.0, a mean of 6.5. aa01 scored 5.5–6.0.
 - Lighting (6.0–6.5) and models (6.0–6.5) remain the low categories. The judges keep naming the flat beige horizon band.
 - Next: replace the horizon band with distant islands and a deeper sky gradient, and add rim light.
+- Sky Islands v2 adds distant floating islands, a deeper sky gradient (the beige band is gone), blue fog and a cool rim light.
+  - 4 judgings: 6.5, 7.0, 6.5, 6.5, a mean of 6.6.
+  - World went from 6.5 to 7.0 in all 4 judgings.
+  - Lighting is still 6.0–6.5 and is the blocker.

@@ -19,15 +19,16 @@ R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setSize(innerWidth, innerHeigh
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
 R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.95;
 document.body.style.margin = '0'; document.body.style.overflow = 'hidden'; document.body.appendChild(R.domElement);
-const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xf0d6b8, 70, 240);
+const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xc9dcf2, 80, 260);
 const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 400);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
   vertexShader: 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: 'varying vec3 p;void main(){float h=p.y;vec3 c=mix(vec3(1.,.8,.6),vec3(.33,.58,.96),smoothstep(-.1,.25,h));c=mix(c,vec3(.16,.38,.82),smoothstep(.45,1.,h));gl_FragColor=vec4(c,1.);}' }));
+  fragmentShader: 'varying vec3 p;void main(){float h=p.y;vec3 c=mix(vec3(1.,.74,.5),vec3(.42,.66,.98),smoothstep(-.05,.12,h));c=mix(c,vec3(.12,.32,.78),smoothstep(.25,.9,h));c=mix(c,vec3(.35,.55,.85),smoothstep(-.02,-.3,h));gl_FragColor=vec4(c,1.);}' }));
 scene.add(sky);
 const sun = new THREE.DirectionalLight(0xffcf96, 4.4); sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, far: 150 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; scene.add(sun, sun.target);
+const rim = new THREE.DirectionalLight(0x9fc8ff, 1.6); rim.position.set(30, 20, 40); scene.add(rim);
 scene.add(new THREE.HemisphereLight(0x9cc4ff, 0x8a6a4a, 0.55));
 const pm = new THREE.PMREMGenerator(R);
 { const env = new THREE.Scene(); env.add(new THREE.Mesh(new THREE.SphereGeometry(10, 16, 8), new THREE.MeshBasicMaterial({ color: 0xbcd4ff, side: THREE.BackSide })));
@@ -76,6 +77,12 @@ for (let k = 0; k + 1 < ISLES.length; k++) {
     const st = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.2, .5, 9), stoneM); st.position.set(x, THREE.MathUtils.lerp(a.h, b.h, t) - .1, z); st.rotation.y = i;
     st.castShadow = st.receiveShadow = true; scene.add(st); tops.push(st); }
 }
+{ const farM = new THREE.MeshStandardMaterial({ color: 0x6f9a5a, roughness: 1, flatShading: true }), farR = new THREE.MeshStandardMaterial({ color: 0x9a7a62, roughness: 1, flatShading: true });
+  for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283 + rnd() * .3, d = 110 + rnd() * 70, r = 6 + rnd() * 10, g = new THREE.Group();
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(r, r * .9, 1.5, 10), farM); const bot = new THREE.Mesh(new THREE.ConeGeometry(r * .9, r * 1.4, 10), farR);
+    bot.rotation.x = Math.PI; bot.position.y = -r * .7 - .75; g.add(top, bot);
+    for (let k = 0; k < 3; k++) { const t = new THREE.Mesh(new THREE.ConeGeometry(1.5, 4, 6), farM); t.position.set((rnd() - .5) * r, 2.5, (rnd() - .5) * r); g.add(t); }
+    g.position.set(Math.cos(a) * d, -6 + rnd() * 26, Math.sin(a) * d - 40); scene.add(g); } }
 const water = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshStandardMaterial({ color: 0x5a9bd4, roughness: .25 }));
 water.rotation.x = -Math.PI / 2; water.position.y = -30; scene.add(water);
 const cloudM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: .92 });
