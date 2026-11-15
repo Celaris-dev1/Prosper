@@ -455,3 +455,9 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - The template now has a pill-style HUD with a star count, a timer and hearts (spent hearts shown faded), and softer bloom (0.38, threshold 0.9).
   - Judged 4 times against the aa01 brief: 7.0, 6.5, 7.0, 7.0, a mean of 6.9. HUD is 7–8 and lighting 6.5–7.
   - Models stay at 6.5 until gencast can theme the cast to the brief again. The quota resets at about 06:00 UTC.
+- 09:14 tick:
+  - sky5, an unattended aa01 run with the new HUD, scored 6.0 (both judges 6.0). The capture is clean: gameplay with the HUD.
+  - Unattended pipeline scores for aa01 so far: 6.5, 6.5, 6.0. The template judged standalone averages 6.9.
+  - The judges keep asking for the brief's own content: coins, beetles and logs. Brief-themed gencast should close that gap once the quota returns.
+  - Started baseline base2 for aa02–aa12 under PROSPER_AA_PREFER=1 and PROSPER_GENCAST=1, to choose the next family to get an AA template.
+- AA count: 0/10.
