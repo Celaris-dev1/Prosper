@@ -19,17 +19,17 @@ const BASE = './asset_manifest/';
 const R = new THREE.WebGLRenderer({ antialias: true });
 R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setSize(innerWidth, innerHeight);
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
-R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.95;
+R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.85;
 document.body.style.margin = '0'; document.body.style.overflow = 'hidden'; document.body.appendChild(R.domElement);
 installProbe(R, { sceneName: () => S.mode });   // the pipeline's 3D play gate reads window.__prosper
-const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xcfe0e8, 45, 210);
+const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xe8cfa8, 30, 160);
 const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 400);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
   vertexShader: 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
   fragmentShader: 'varying vec3 p;void main(){float h=p.y;vec3 c=mix(vec3(1.,.74,.5),vec3(.42,.66,.98),smoothstep(-.05,.12,h));c=mix(c,vec3(.12,.32,.78),smoothstep(.25,.9,h));c=mix(c,vec3(.35,.55,.85),smoothstep(-.02,-.3,h));gl_FragColor=vec4(c,1.);}' }));
 scene.add(sky);
-const sun = new THREE.DirectionalLight(0xffc888, 5.6); sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, far: 150 });
+const sun = new THREE.DirectionalLight(0xffb070, 6.2); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, far: 150 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; scene.add(sun, sun.target);
 const rim = new THREE.DirectionalLight(0x9fc8ff, 1.6); rim.position.set(30, 20, 40); scene.add(rim);
 scene.add(new THREE.HemisphereLight(0x9cc4ff, 0x6a4a3a, 0.28));
@@ -244,7 +244,7 @@ function frame(now) {
   const want = hero.position.clone().addScaledVector(dir, -7.5).add(new THREE.Vector3(0, 5.2, 0)); cam.position.lerp(want, .1);
   const ey = groundY(cam.position.x, cam.position.z); if (ey !== null && cam.position.y < ey + 1.5) cam.position.y = ey + 1.5;
   cam.lookAt(hero.position.clone().add(new THREE.Vector3(0, .6, 0)).addScaledVector(dir, 4));
-  sun.position.copy(hero.position).add(new THREE.Vector3(-40, 30, -12)); sun.target.position.copy(hero.position);
+  sun.position.copy(hero.position).add(new THREE.Vector3(-45, 18, -20)); sun.target.position.copy(hero.position);
   toastT -= dt; if (toastT < 0) toast.style.opacity = 0;
   { const pill = 'background:linear-gradient(180deg,#0000004d,#00000073);border:2px solid #ffffff40;border-radius:999px;padding:6px 16px;text-shadow:0 2px 3px #0009;box-shadow:0 4px 12px #0003';
     const ac = CFG.accent, html = `<span style="${pill}">🪵 <span style="color:${ac}">${S.planks}</span> / ${S.goal} PLANKS${S.carrying ? ` · carrying ${S.carrying}` : ''}</span><span style="${pill}">🪙 ${S.coins}</span>`;

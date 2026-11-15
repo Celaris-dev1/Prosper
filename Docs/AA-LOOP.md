@@ -513,3 +513,13 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - AA against the aa10 brief: 5.5 / 6.0, then 6.0 / 6.0, then 6.0 / 6.0 / 6.0. Baseline 5.0.
   - game_families: lumber and farming words were added to survival_coop_3d. aa10 (genre farming_3d) had fallen through to unknown_3d.
 - Unattended run r7: aa10 built from Lumber Valley scored 6.0 (Kimi 6.0 with lighting 5; GLM 6.0). Baseline 5.0. AA count: 0/10.
+- 13:14 tick:
+  - Lumber Valley golden-hour lighting (warmer, lower sun, closer fog): 6.0, 6.0, 6.0. Unchanged, kept.
+  - Every image-to-3D Space (TRELLIS, Hunyuan 2/2.1/mini, SF3D, InstantMesh, TripoSG, Hi3DGen) runs on ZeroGPU, so all of them share the spent daily quota.
+  - New Harbor Raid template (threejs__harborraid_3d__small, naval_3d, aa_score 5.5; the old naval seed is set to 5.0):
+    - Golf Isle's tropical sea, now deeper and taking shadows, around 7 islands with palms and stone forts.
+    - Ships are built in code: lofted hull, billowing sails, flags, foam wake.
+    - Play: broadsides with smoke and splashes; galleons close in, fire back, sink and drop treasure.
+    - Gate: playable, 247 draw calls.
+    - AA against aa08: 4.5 / 5.0, then 5.5 / 5.5 after camera, water and shadow fixes. Baseline 5.0.
+    - Ship models (4.5–5.0) are the weak point.
