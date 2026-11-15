@@ -529,3 +529,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
     - A bad edit dropped scene.add(water) for one round. Found it with a browser probe and fixed it.
   - Result: 6.0, 6.0, 6.0. aa_score is now 6.0; the aa08 baseline was 5.0.
 - Unattended run r8: aa08 built from Harbor Raid scored 6.0 (Kimi 6.0, with models 5 and lighting 5; GLM 6.0). Baseline 5.0. AA count: 0/10.
+- 15:14 tick:
+  - Supersampling: a 1.5× pixel-ratio floor, with and without an SMAA pass, renders only a corner of the frame in the capture browser, and scores fell to 5.0–5.5. Reverted.
+  - A closer chase camera on Sky Islands (5.6 back, 3.6 up, was 7.5 and 5.2): 7.0, 7.0, 7.0, 7.0. Models rose to 7.0 (from 6.5), art direction to 7.0–7.5 and camera to 7.0–7.5. The judges' overall still reads 7.0.
+  - Even closer (4.6 and 2.8): the same.
+  - The 5.6 camera on Lumber Valley: 6.0, 6.0, 6.0, no change; kept.

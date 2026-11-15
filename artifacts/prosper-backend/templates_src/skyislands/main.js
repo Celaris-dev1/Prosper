@@ -203,7 +203,7 @@ function frame(now) {
       if (S.lives <= 0) { S.mode = 'lost'; show('Out of lives', 'Press Enter to try again'); } } }
   hero.visible = !(S.hurt > 0 && Math.floor(t * 12) % 2);
   // chase camera with collision against the islands
-  const want = hero.position.clone().addScaledVector(dir, -7.5).add(new THREE.Vector3(0, 5.2, 0));
+  const want = hero.position.clone().addScaledVector(dir, -5.6).add(new THREE.Vector3(0, 3.6, 0));
   cam.position.lerp(want, .1); const eyeY = groundY(cam.position.x, cam.position.z); if (eyeY !== null && cam.position.y < eyeY + 1) cam.position.y = eyeY + 1;
   cam.lookAt(hero.position.clone().add(new THREE.Vector3(0, 0.6, 0)).addScaledVector(dir, 4));
   sun.position.copy(hero.position).add(new THREE.Vector3(-40, 28, -10)); sun.target.position.copy(hero.position);

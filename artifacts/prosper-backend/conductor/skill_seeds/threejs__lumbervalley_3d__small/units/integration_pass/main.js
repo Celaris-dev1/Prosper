@@ -241,7 +241,7 @@ function frame(now) {
   mill.userData.blade.rotation.y += dt * 12; mill.position.set(MILL.x, groundY(MILL.x, MILL.z) ?? 0, MILL.z);
   // hint
   const nt = nearTree(); hint.textContent = !play ? '' : Math.hypot(hero.position.x - MILL.x, hero.position.z - MILL.z) < 4.2 && S.carrying ? 'E / Space: saw your logs into planks' : nt ? 'E / Space: chop' : S.carrying >= 4 ? 'Full load: take the logs to the sawmill' : '';
-  const want = hero.position.clone().addScaledVector(dir, -7.5).add(new THREE.Vector3(0, 5.2, 0)); cam.position.lerp(want, .1);
+  const want = hero.position.clone().addScaledVector(dir, -5.6).add(new THREE.Vector3(0, 3.6, 0)); cam.position.lerp(want, .1);
   const ey = groundY(cam.position.x, cam.position.z); if (ey !== null && cam.position.y < ey + 1.5) cam.position.y = ey + 1.5;
   cam.lookAt(hero.position.clone().add(new THREE.Vector3(0, .6, 0)).addScaledVector(dir, 4));
   sun.position.copy(hero.position).add(new THREE.Vector3(-45, 18, -20)); sun.target.position.copy(hero.position);
