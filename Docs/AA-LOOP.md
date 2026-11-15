@@ -512,3 +512,4 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - Gate: playable at 38 draw calls and 153k triangles.
   - AA against the aa10 brief: 5.5 / 6.0, then 6.0 / 6.0, then 6.0 / 6.0 / 6.0. Baseline 5.0.
   - game_families: lumber and farming words were added to survival_coop_3d. aa10 (genre farming_3d) had fallen through to unknown_3d.
+- Unattended run r7: aa10 built from Lumber Valley scored 6.0 (Kimi 6.0 with lighting 5; GLM 6.0). Baseline 5.0. AA count: 0/10.
