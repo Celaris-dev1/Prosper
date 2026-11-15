@@ -345,3 +345,15 @@ Decision needed from the owner. AA count 0/10.
   Hunyuan3D-2 answered "exceeded your ZeroGPU runs limit". That is a count of runs, separate from the seconds
   quota, and it did not reset within 4 h. Anonymous image-to-3D gives at most about one run a day here; it cannot
   feed a pipeline. Blocked on an HF token (or the owner's call on the bar). AA count 0/10.
+
+### 05:00: HF token from the owner, image-to-3D unblocked
+- Owner sent tokens. Three validated (whoami-v2), one invalid. The first valid one is stored only in the gitignored
+  `artifacts/prosper-backend/.env` as HF_TOKEN; never in the repo.
+- Hunyuan3D-2 /generation_all now fails inside the Space ("name 'texgen_worker' is not defined": its texture stage
+  is broken upstream). TRELLIS works with the token: a 20k-triangle .glb with a 1024 texture in a few minutes.
+- First try used the old busy-background concept: TRELLIS modelled the backdrop as a slab behind the fox.
+- Second try: FLUX.1-schnell concept "isolated on a pure plain white background", then TRELLIS: a clean single
+  character with a readable silhouette (hat, scarf, big tail, boots). Its material comes out metallic, so set
+  metalness 0 on load.
+- Next: make img2model.py use FLUX then TRELLIS (Hunyuan as fallback), fix metalness, put the generated fox into the
+  showcase and into aa01 as hero (swap_fit), and judge. AA count 0/10.
