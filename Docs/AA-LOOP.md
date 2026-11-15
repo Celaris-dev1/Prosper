@@ -381,3 +381,10 @@ Decision needed from the owner. AA count 0/10.
   wider ground colour variation. Cats: art 7.0, models 7.0, world 6.0-6.5, lighting 6.0, hud 7.5, camera 7.0.
 - Bar needs 7.5 overall and no category below 6. Remaining gaps: world, lighting. AA count 0/10 (showcase is not a
   pipeline game).
+- Follow-up variants on the 7.0 / 7.0 showcase (v11), 2 runs each:
+  v12 dirt path, chests, props lining the path, warmer key/cooler fill: 6.5 / 7.0 (world up to 7.0 once).
+  v12 + no cone grass + brighter bushes: 6.0 / 6.5 (removing the grass hurt world and lighting). Reverted.
+  v12 + chest card stripped: 6.5 / 6.0. Golden hour (low warm sun, vignette): 6.5 / 7.0.
+  Less star glow, golem eyes, deeper horizon, rim light: 6.5 / 6.5.
+  All within the judges' ±0.5 noise of each other; lighting stays 5.0-6.0 throughout and is the category holding
+  overall below 7.5. Kept v11. From here each variant gets 4 runs before a decision. AA count 0/10.
