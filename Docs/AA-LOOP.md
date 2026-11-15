@@ -428,3 +428,5 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
     - stronger ground patches;
     - a second, bent grass-blade shape.
   - v8 scored 6.5, 7.0, 7.0, 7.0. **Mean 6.9, the best so far.** Lighting is 6.5–7.0, up from 6.0. Models (6.5) are now the lowest category.
+  - v9 is v8 plus a dirt path, rock undersides shading from warm at the top to cool at the tip, contact-shadow blobs under props, wind sway on the grass, and no berry bush. It scored 6.5, 7.0, 6.5, 7.0, a mean of 6.75, and models fell to 5.5–6.5. Reverted to v8.
+  - Takeaway: scene polish has levelled off at about 6.9. Models (6.5) cap the overall score. The next lever is a better generated cast: more detailed concept prompts and several candidates per slot, with the best one chosen by a judge.
