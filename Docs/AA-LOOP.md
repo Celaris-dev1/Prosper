@@ -366,3 +366,18 @@ Decision needed from the owner. AA count 0/10.
   overall, and the painted fox clashes with the flat-shaded scene (art 6.5, down from 7.0).
 - Next: a whole cast in one style: generate hero, enemy, pickup and 3-4 key props from FLUX concepts sharing one
   style prompt, run them all through TRELLIS, and judge the showcase with only generated models. AA count 0/10.
+
+### 06:10: generated cast breaks the plateau (showcase 7.0 / 7.0)
+- Whole cast generated in one style: FLUX.1-schnell concepts with a shared style prompt ("stylized hand-painted
+  3D game asset ... isolated on a pure plain white background"), then TRELLIS: hero (fox adventurer), enemy (mossy
+  rock golem), star, tree, rock, bush, chest. Free ZeroGPU quota is about 2 TRELLIS runs per account per day; the
+  three owner accounts covered all 7 (`scripts/aa/showcase/cast/gen2.py` rotates tokens on a quota error).
+- TRELLIS also models the backdrop glow and the ground: the star and rock came with white cards, the trees with
+  ground discs. Stripped with trimesh: split into components and drop thin parts (min extent < 4% of max) larger
+  than 35% of the object. Needs networkx; the 3 MB bush ran out of memory, so it was left as is.
+- Showcase with only generated models (plus the sculpted islands, KayKit grass): 6.0 / 6.0 with the cards,
+  6.5 / 6.5 after stripping (models 7.0 for the first time), then 7.0 / 7.0 after the judges' notes: golems 2x
+  larger with a warm emissive lift (they read as dark blobs), stars 1.5x with emissive glow, warmer, nearer fog,
+  wider ground colour variation. Cats: art 7.0, models 7.0, world 6.0-6.5, lighting 6.0, hud 7.5, camera 7.0.
+- Bar needs 7.5 overall and no category below 6. Remaining gaps: world, lighting. AA count 0/10 (showcase is not a
+  pipeline game).
