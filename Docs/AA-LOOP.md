@@ -540,3 +540,12 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - Star glow cut from 1.1 to 0.3. A sparkle burst plays on collect.
   - Coin variant against aa01: 7.0, 6.5, 7.0, 7.0, then after shading fixes 7.0 ×4. Star default: 7.0, 7.0. Gate passes.
   - The overall score holds at 7.0. Categories sit at 6.5–8.0, and lighting and models (6.5–7.0) are the ones short of 7.5.
+- 17:14 tick:
+  - Sky Islands with a 4096 shadow map, a tighter frustum and a gradient on the far islands: 7.0 ×4, and lighting dipped to 5.5 once. Reverted.
+  - Scene changes have levelled off at 7.0 across many variants. Models and lighting (6.5–7.0) are short of the 7.5 bar.
+  - Added scripts/aa/regen_cast.py, ready for the quota reset at about 06:00 UTC. It has detailed prompts for the hero (orange and cream fox, no green, because the judges said the green fox blends into the grass), a coin, a tree, a rock and a chest, and runs FLUX → TRELLIS → cleanup → gltfpack with token rotation.
+  - Plan for 06:00:
+    1. Run the script.
+    2. Swap the results into Sky Islands, Golf Isle and Lumber Valley.
+    3. Judge each 4 times.
+    4. Rerun the unattended briefs.
