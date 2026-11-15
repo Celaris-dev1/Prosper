@@ -419,3 +419,12 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - v5 adds a clear zone round spawn and camera-occlusion fading: camera went to 7.0, but models and world fell, so overall dropped to 6.0. The hero tree was carrying the model score. Reverted to v4.
   - Next: move the big tree to the side of the shot instead of removing it, and widen the camera's field of view.
 - v6 widens the field of view to 62° and offsets the camera left. Camera fell to 4.0–4.5 and the mean to 6.1. Reverted.
+- 07:14 tick (each variant judged 4 times):
+  - v7 is v4 plus one large feature tree placed at the left of the spawn view, with no random trees in the camera path: 7.0, 7.0, 6.0, 6.0, a mean of 6.5. Camera scored 7.0 in all 4 judgings.
+  - v8 makes the effects visible, because the judges kept asking for fog and bloom that were already there but too faint:
+    - fog now runs from 28 to 170;
+    - bloom 0.55 with threshold 0.82, and stars glow at emissive 1.1;
+    - stronger sun with less fill and environment light;
+    - stronger ground patches;
+    - a second, bent grass-blade shape.
+  - v8 scored 6.5, 7.0, 7.0, 7.0. **Mean 6.9, the best so far.** Lighting is 6.5–7.0, up from 6.0. Models (6.5) are now the lowest category.
