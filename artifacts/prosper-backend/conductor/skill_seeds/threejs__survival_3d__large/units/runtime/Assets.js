@@ -59,7 +59,7 @@ export class Assets {
   }
 
   async _model(name, path) {
-    try { const g = await this.loader.loadAsync(this.url(path)); this.gltf.set(name, g); await this._kaykitClips(g, path); }
+    try { const g = await this.loader.loadAsync(this.url(path)); g.scene.traverse((o) => { if (o.isMesh && o.geometry && !o.geometry.attributes.normal) o.geometry.computeVertexNormals(); }); this.gltf.set(name, g); await this._kaykitClips(g, path); }   // image-to-3D meshes (TRELLIS) ship without normals
     catch (e) { this.failed.push({ name, path, error: String(e && e.message || e) }); console.warn('[assets] model failed:', name, path); }
   }
 

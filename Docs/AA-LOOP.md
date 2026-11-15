@@ -357,3 +357,12 @@ Decision needed from the owner. AA count 0/10.
   metalness 0 on load.
 - Next: make img2model.py use FLUX then TRELLIS (Hunyuan as fallback), fix metalness, put the generated fox into the
   showcase and into aa01 as hero (swap_fit), and judge. AA count 0/10.
+
+### 05:14 tick: generated hero in the showcase
+- TRELLIS meshes have no NORMAL attribute (and default metallic 1): unlit-black in three.js. Runtime Assets.js now
+  computes vertex normals for any loaded mesh without them (synced to 92 templates); set metalness 0 at load.
+- Showcase v9: TRELLIS fox (FLUX concept) as hero in place of the KayKit knight. Black (no normals): 6.0 / 6.0.
+  With normals: 6.0 / 6.5, models 6.0. Same as the KayKit knight. One detailed hero in a low-poly world doesn't move
+  overall, and the painted fox clashes with the flat-shaded scene (art 6.5, down from 7.0).
+- Next: a whole cast in one style: generate hero, enemy, pickup and 3-4 key props from FLUX concepts sharing one
+  style prompt, run them all through TRELLIS, and judge the showcase with only generated models. AA count 0/10.
