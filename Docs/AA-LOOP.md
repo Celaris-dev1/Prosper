@@ -501,3 +501,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
     - Fixed by simplifying the tree, rock, star, golem and chest models with gltfpack (meshoptimizer, -si 0.35). It keeps UVs and textures and cuts each model to about a third.
     - Gate: playable at 250k triangles. AA judged 4 times against aa01: 6.5, 7.0, 7.0, 7.0.
   - gencast now runs the same gltfpack simplification on every generated model.
+- Unattended run r6 (pipeline, PROSPER_AA_PREFER=1, PROSPER_GENCAST=1):
+  - aa01 built from Sky Islands: 7.0 (Kimi 7.0, GLM 7.0).
+  - aa12 built from Golf Isle: 7.0 (Kimi 7.0, GLM 7.0). Its baseline was 4.0.
+  - The best unattended scores so far. Each is 0.5 short of the 7.5 bar.
+  - AA count: 0/10.
