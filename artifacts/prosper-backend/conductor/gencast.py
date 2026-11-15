@@ -98,6 +98,21 @@ def plan(units: Path, brief: str) -> Dict[str, Tuple[str, str]]:
     return out
 
 
+def _simplify(glb: Path, ratio: float = 0.35) -> None:
+    """Cut a generated model to about a third of its triangles with gltfpack (keeps UVs and textures), so a scene of them
+    fits the play gate's triangle budget. Leaves the file as it is when gltfpack is missing or fails."""
+    import subprocess
+    out = glb.with_suffix(".s.glb")
+    try:
+        subprocess.run(["npx", "--yes", "gltfpack@0.21.0", "-i", str(glb), "-o", str(out), "-si", str(ratio), "-noq"],
+                       check=True, capture_output=True, timeout=300)
+        if out.is_file() and out.stat().st_size > 0:
+            out.replace(glb)
+    except Exception as e:
+        print(f"[gencast] simplify skipped: {type(e).__name__}")
+        out.unlink(missing_ok=True)
+
+
 def run(units: Path, brief: str, max_new: int = 6) -> Dict[str, str]:
     """Swap template models for generated ones; returns {model stem: role}. Never raises."""
     if str(_ASSETS) not in sys.path:
@@ -117,6 +132,7 @@ def run(units: Path, brief: str, max_new: int = 6) -> Dict[str, str]:
             glb = Path(path)
             tmp = glb.with_suffix(".gen.glb")
             fit(glb, src, tmp, "height")
+            _simplify(tmp)
             tmp.replace(glb)
             done[glb.stem] = role
     except Exception as e:

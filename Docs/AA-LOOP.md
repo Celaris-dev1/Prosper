@@ -494,3 +494,10 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
     - the hole 1 lane does not show in captures, although the other islands' lanes do;
     - the frame is hazy and washed out;
     - the large lawn reads empty, and world scores 4.5–5.5.
+- 11:14 tick:
+  - Bug found in both templates: groundY raycast against island meshes before their world matrices existed, because those are only computed at the first render. Island 0 got heights without its offset, so the hole 1 lane was buried. Other islands missed entirely, so props, stars and grass were dropped or placed flat. Fixed with updateMatrixWorld at creation.
+  - Golf Isle after the fix: 6.0 and 6.5 against the aa12 brief, up from 5.0–5.5. It now routes ahead of the old minigolf template: aa_score 6.25 against 4.0.
+  - With props now placed correctly, Sky Islands went over the 400k triangle budget.
+    - Fixed by simplifying the tree, rock, star, golem and chest models with gltfpack (meshoptimizer, -si 0.35). It keeps UVs and textures and cuts each model to about a third.
+    - Gate: playable at 250k triangles. AA judged 4 times against aa01: 6.5, 7.0, 7.0, 7.0.
+  - gencast now runs the same gltfpack simplification on every generated model.

@@ -66,7 +66,7 @@ function island(cx, cz, r, h, seed) {
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.computeVertexNormals();
   const top = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95 }));
-  top.position.set(cx, h, cz); top.receiveShadow = top.castShadow = true; scene.add(top); tops.push(top);
+  top.position.set(cx, h, cz); top.updateMatrixWorld(true); top.receiveShadow = top.castShadow = true; scene.add(top); tops.push(top);   // world matrix now: groundY raycasts before the first render
   const rock = new THREE.ConeGeometry(r, r * 1.1, 24, 6, true), rp = rock.attributes.position;
   for (let i = 0; i < rp.count; i++) { const k = 1 + (hsh(i, seed) - .5) * .25; rp.setX(i, rp.getX(i) * k); rp.setZ(i, rp.getZ(i) * k); }
   rock.rotateX(Math.PI); rock.computeVertexNormals();
@@ -83,7 +83,7 @@ for (let k = 0; k + 1 < 0; k++) {
   const a = ISLES[k], b = ISLES[k + 1], n = 7;
   for (let i = 1; i < n; i++) { const t = i / n, x = THREE.MathUtils.lerp(a.cx, b.cx, t), z = THREE.MathUtils.lerp(a.cz + (b.cz < a.cz ? -a.r * .8 : 0), b.cz + b.r * .8, t);
     const st = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.2, .5, 9), stoneM); st.position.set(x, THREE.MathUtils.lerp(a.h, b.h, t) - .1, z); st.rotation.y = i;
-    st.castShadow = st.receiveShadow = true; scene.add(st); tops.push(st); }
+    st.updateMatrixWorld(true); st.castShadow = st.receiveShadow = true; scene.add(st); tops.push(st); }
 }
 { const farM = new THREE.MeshStandardMaterial({ color: 0x5f9a48, roughness: 1, flatShading: true }), farR = new THREE.MeshStandardMaterial({ color: 0xa87a58, roughness: 1, flatShading: true });
   for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283 + rnd() * .3, d = 110 + rnd() * 70, r = 6 + rnd() * 10, g = new THREE.Group();
