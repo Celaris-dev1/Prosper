@@ -388,3 +388,16 @@ Decision needed from the owner. AA count 0/10.
   Less star glow, golem eyes, deeper horizon, rim light: 6.5 / 6.5.
   All within the judges' ±0.5 noise of each other; lighting stays 5.0-6.0 throughout and is the category holding
   overall below 7.5. Kept v11. From here each variant gets 4 runs before a decision. AA count 0/10.
+
+### Generated cast in the pipeline (first cut)
+- `conductor/gencast.py` (opt-in PROSPER_GENCAST=1, wired into template_build after the KayKit step; the model
+  shop skips slots it filled): maps template model names to roles (the manifest's chosen character = hero, other
+  characters = enemy, coin/star/gem = pickup, tree, rock, bush/flowers), builds one prompt per role from the brief's
+  first sentence, generates via FLUX + TRELLIS (`scripts/assets/img2model.py`), strips cards
+  (`scripts/assets/clean_cards.py`), fits each into its slot (swap_fit). Cached by prompt hash in /workspace/gencast;
+  tries HF_TOKEN, HF_TOKEN_2.. in turn; max 6 new generations per game.
+- aa01 copy with the generated cast (cache seeded from the showcase assets): 6.0 / 6.5 vs baseline 5.5 / 6.0.
+  Models 5.5-6.0: in aa01's framing the cast is small and the template's own blocks and cyan void fill the frame.
+  The showcase scores 7.0 because its world is built around the cast.
+- Next: turn the showcase into a real template (sky-islands platformer: star collection, golem patrols,
+  checkpoints, HUD, win/lose, gencast slots) so pipeline platformer games start from that scene. AA count 0/10.

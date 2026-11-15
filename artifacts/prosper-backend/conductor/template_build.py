@@ -316,6 +316,7 @@ def build(spec: Any, workspace: Path, store: Any = None, ask=None, gate_fn=None)
     _event(store, spec.id, "template.applied", {"template": seed.name, "knobs": values})
     if eng == "threejs":
         _kaykit(units, store, spec.id)
+        _gencast(units, text, store, spec.id)
         _cast(units, pdir, text, store, spec.id)
     platform = "threejs" if eng == "threejs" else "phaser+js"
     try:
@@ -402,6 +403,22 @@ def _kaykit(units: Path, store: Any, pid: str) -> None:
         print(f"[template-first] {pid}: kaykit skipped: {type(e).__name__}: {e}")
 
 
+def _gencast(units: Path, brief: str, store: Any, pid: str) -> None:
+    """Generated cast (conductor/gencast.py): hero, enemies, pickups and scenery from open image-to-3D models in one
+    style. Off unless PROSPER_GENCAST=1. When it swaps the hero, the model shop's cast is skipped for those slots."""
+    try:
+        from conductor import gencast
+        if not gencast.enabled():
+            return
+        done = gencast.run(units, brief)
+        if done:
+            print(f"[template-first] {pid}: gencast {done}")
+            _event(store, pid, "template.gencast", {"swapped": done})
+            (units / ".gencast.json").write_text(json.dumps(done), encoding="utf-8")
+    except Exception as e:
+        print(f"[template-first] {pid}: gencast skipped: {type(e).__name__}: {e}")
+
+
 def _cast(units: Path, pdir: Path, brief: str, store: Any, pid: str) -> None:
     """Replace the template's generic hero, enemies and pickup with models the shop builds for this brief.
     Off unless the model shop is on; any failure leaves the template's own models in place."""
@@ -425,7 +442,12 @@ def _cast(units: Path, pdir: Path, brief: str, store: Any, pid: str) -> None:
             return
         man = ms.run(brief, pdir, preset=p)
         made = {m["name"] for m in (man or {}).get("models", [])}
-        cast = {a: n for a, n in p["cast"].items() if n in made}
+        gen = {}
+        try:
+            gen = json.loads((units / ".gencast.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        cast = {a: n for a, n in p["cast"].items() if n in made and a not in gen}
         if not cast:
             return
         man["cast"] = cast
