@@ -528,3 +528,4 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - Sea shader: procedural wave normals, a sun glint and a Fresnel sky reflection replace the dashed caustics the judges called "a printed mat". Scaling the water colour by lit brightness keeps the ship shadows.
     - A bad edit dropped scene.add(water) for one round. Found it with a browser probe and fixed it.
   - Result: 6.0, 6.0, 6.0. aa_score is now 6.0; the aa08 baseline was 5.0.
+- Unattended run r8: aa08 built from Harbor Raid scored 6.0 (Kimi 6.0, with models 5 and lighting 5; GLM 6.0). Baseline 5.0. AA count: 0/10.
