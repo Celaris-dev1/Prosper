@@ -484,3 +484,13 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
     - flattening of generated models;
     - the pill HUD.
   - Then put each family's gameplay on top of the kit. Golf Isle (aa12) and Lumber Valley (aa10) come first, because they share the outdoor island and meadow world.
+- 10:14 tick: Golf Isle template (threejs__golfisle_3d__small, work in progress, no aa_score yet, so it is not routed).
+  - The Sky Islands look reworked as low tropical islands in an animated turquoise sea with sand rims. One hole per island: tee, green, cup and waving flag.
+  - Play: aim, hold to charge, release to putt. Slopes curve the ball, water costs a stroke, birdie and par calls, a round summary.
+  - Mowed, curbed lanes and a windmill landmark.
+  - Passes the pipeline gate first time: playable, 72 draw calls.
+  - AA against the aa12 brief, two judgings each round: 5.0 / 5.5, then 5.5 / 6.0, then 5.0 / 5.5. The aa12 baseline was 4.0.
+  - Open problems:
+    - the hole 1 lane does not show in captures, although the other islands' lanes do;
+    - the frame is hazy and washed out;
+    - the large lawn reads empty, and world scores 4.5–5.5.
