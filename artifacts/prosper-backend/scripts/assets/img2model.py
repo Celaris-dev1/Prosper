@@ -22,7 +22,8 @@ from pathlib import Path
 def generate(image: Path, space: str) -> Path:
     from gradio_client import Client, handle_file
     t0 = time.time()
-    c = Client(space, hf_token=os.getenv("HF_TOKEN") or None)
+    tok = os.getenv("HF_TOKEN") or None
+    c = Client(space, token=tok) if tok else Client(space)   # newer gradio_client: token=, older: hf_token=
     err = None
     try:
         c.predict(None, handle_file(str(image)), None, None, None, None, 30, 5.0, 1234, 256, True, 8000, False,

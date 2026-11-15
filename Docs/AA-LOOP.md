@@ -339,3 +339,9 @@ Decision needed from the owner. AA count 0/10.
   file beside the output, then decimates with trimesh + fast-simplification (needs scipy) and recomputes normals.
   Decimation checked on the 22:14 mesh: 294k to 20k faces, silhouette kept (the mesh itself is still the 5-step
   noise). Quota is spent until it refills (~4 h); the next tick with quota runs this once. AA count 0/10.
+
+### 02:14 tick
+- img2model.py first live run: fixed the client keyword (installed gradio_client takes token=, not hf_token=), then
+  Hunyuan3D-2 answered "exceeded your ZeroGPU runs limit". That is a count of runs, separate from the seconds
+  quota, and it did not reset within 4 h. Anonymous image-to-3D gives at most about one run a day here; it cannot
+  feed a pipeline. Blocked on an HF token (or the owner's call on the bar). AA count 0/10.
