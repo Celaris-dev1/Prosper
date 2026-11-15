@@ -430,3 +430,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - v8 scored 6.5, 7.0, 7.0, 7.0. **Mean 6.9, the best so far.** Lighting is 6.5–7.0, up from 6.0. Models (6.5) are now the lowest category.
   - v9 is v8 plus a dirt path, rock undersides shading from warm at the top to cool at the tip, contact-shadow blobs under props, wind sway on the grass, and no berry bush. It scored 6.5, 7.0, 6.5, 7.0, a mean of 6.75, and models fell to 5.5–6.5. Reverted to v8.
   - Takeaway: scene polish has levelled off at about 6.9. Models (6.5) cap the overall score. The next lever is a better generated cast: more detailed concept prompts and several candidates per slot, with the best one chosen by a judge.
+- 08:14 tick:
+  - v10 is v8 with a new enemy model, generated from a more detailed prompt: "friendly round stone golem, mossy shoulders, glowing amber eyes, carved runes, highly detailed sculpt".
+  - Generating it took HF_TOKEN_3's free quota. Tokens 1 and 2 were out of quota for about 22 hours.
+  - 4 judgings: 7.0, 7.0, 7.0, 7.0. **Mean 7.0, the best and steadiest so far.** Models are 6.5–7.0.
+  - More detailed prompts lift model quality. The other slots (star, rock, chest and the hero) can be regenerated the same way as quota allows.
