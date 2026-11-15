@@ -577,3 +577,9 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Unattended aa01 (r10) with the readable golems: 7.0 from both judges. Not AA.
 - Sky Islands world pass: strata vertex colours on the island undersides, merged hanging roots, more ground tone variation, closer fog, and instanced contact-AO decals under every prop. Judged 6 times: all 7.0. World is now 7.0-7.5, lighting 6.5-7.0 (it dipped to 6.0 before the AO decals) and models 6.5-7.0. The repair gate passes.
 - AA count: 0/10.
+
+### 23:14 UTC tick
+- Golf Isle re-baselined: 6.5, 6.0 (it had drifted down from the 7.0 in r6). Judges: the fox blocks the aim line, the sea reads flat and pale, the lighting is washed out, and grass and gems clutter the fairway.
+- Moved the golfer 1.35 m beside the ball and set the camera lower and closer while aiming. Applied the skinned `fitH` fix. Tried stronger fog and bloom, but they washed the scene out (lighting 5.5), so I reverted them and lowered exposure to 0.8.
+- Judged 3 times: 6.5, 6.5, 6.5. Next: a turquoise sea with shore foam, and keep the scatter off the fairway.
+- AA count: 0/10.

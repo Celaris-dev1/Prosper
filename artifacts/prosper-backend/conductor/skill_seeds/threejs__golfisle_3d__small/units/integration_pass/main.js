@@ -19,10 +19,10 @@ const BASE = './asset_manifest/';
 const R = new THREE.WebGLRenderer({ antialias: true });
 R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setSize(innerWidth, innerHeight);
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
-R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.88;
+R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.8;
 document.body.style.margin = '0'; document.body.style.overflow = 'hidden'; document.body.appendChild(R.domElement);
 installProbe(R, { sceneName: () => S.mode });   // the pipeline's 3D play gate reads window.__prosper
-const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xcfe6f2, 70, 300);
+const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xcfe6f2, 90, 340);
 const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 400);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
   vertexShader: 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -50,8 +50,8 @@ const flatten = (o) => { o.updateMatrixWorld(true); const by = new Map();
     if (g.index) g = g.toNonIndexed(); if (!g.attributes.normal) g.computeVertexNormals(); g.morphAttributes = {}; (by.get(m.material) || by.set(m.material, []).get(m.material)).push(g); });
   const out = new THREE.Group(); for (const [mat, gs] of by) { const ok = gs.filter((g) => !!g.attributes.uv === !!gs[0].attributes.uv); const mg = ok.length > 1 ? mergeGeometries(ok) : ok[0]; if (!mg) continue;
     const mm = new THREE.Mesh(mg, mat); mm.castShadow = mm.receiveShadow = true; out.add(mm); } return out; };
-const fitH = (o, h) => { const w = new THREE.Group(); const b = new THREE.Box3().setFromObject(o), z = b.getSize(new THREE.Vector3()); o.scale.multiplyScalar(h / Math.max(z.y, 1e-3));
-  const b2 = new THREE.Box3().setFromObject(o), c = b2.getCenter(new THREE.Vector3()); o.position.sub(new THREE.Vector3(c.x, b2.min.y, c.z)); w.add(o); return w; };
+const fitH = (o, h) => { const w = new THREE.Group(); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o, true), z = b.getSize(new THREE.Vector3()); o.scale.multiplyScalar(h / Math.max(z.y, 1e-3));
+  o.updateMatrixWorld(true); const b2 = new THREE.Box3().setFromObject(o, true), c = b2.getCenter(new THREE.Vector3()); o.position.sub(new THREE.Vector3(c.x, b2.min.y, c.z)); w.add(o); return w; };
 
 // ---------- islands ----------
 const tops = [];
@@ -197,7 +197,7 @@ addEventListener('resize', () => { cam.aspect = innerWidth / innerHeight; cam.up
 function start() { if (S.mode === 'done') { location.reload(); return; } if (S.mode === 'title') { S.mode = 'play'; overlay.style.display = 'none'; startHole(0); } }
 
 const comp = new EffectComposer(R); comp.addPass(new RenderPass(scene, cam));
-comp.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .38, .45, .9)); comp.addPass(new OutputPass());
+comp.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .3, .4, .95)); comp.addPass(new OutputPass());
 let t0 = performance.now();
 function frame(now) {
   const dt = Math.min(.05, (now - t0) / 1000); t0 = now; const t = now / 1000; const play = S.mode === 'play'; if (play) S.time += dt;
@@ -220,13 +220,13 @@ function frame(now) {
   arrow.visible = still && play; arrow.position.copy(ball.position).addScaledVector(dir, .6 + S.power * .6); arrow.rotation.set(Math.PI / 2, 0, 0); arrow.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), S.aim); arrow.rotateX(0);
   arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
   dots.forEach((d, i) => { d.visible = still && play; d.position.copy(ball.position).addScaledVector(dir, 1.1 + i * (.5 + S.power * 1.2)); d.position.y = (groundY(d.position.x, d.position.z) ?? ball.position.y) + .12; });
-  golfer.position.copy(ball.position).addScaledVector(new THREE.Vector3(dir.z, 0, -dir.x), .7); golfer.position.y = (groundY(golfer.position.x, golfer.position.z) ?? ball.position.y);
+  golfer.position.copy(ball.position).addScaledVector(new THREE.Vector3(dir.z, 0, -dir.x), 1.35).addScaledVector(dir, -.35);   // stand beside the ball, clear of the camera's line to the hole golfer.position.y = (groundY(golfer.position.x, golfer.position.z) ?? ball.position.y);
   golfer.rotation.y = Math.atan2(ball.position.x - golfer.position.x, ball.position.z - golfer.position.z); if (mixer) mixer.update(dt);
   fill.style.width = (S.power * 100).toFixed(0) + '%'; meter.style.opacity = play && still ? 1 : 0;
   // camera behind the ball along the aim; pulls up while the ball rolls
-  const back = still ? dir : vel.clone().normalize(); const want = ball.position.clone().addScaledVector(back, -6).add(new THREE.Vector3(0, still ? 3.2 : 4.5, 0));
+  const back = still ? dir : vel.clone().normalize(); const want = ball.position.clone().addScaledVector(back, still ? -5.2 : -6).add(new THREE.Vector3(0, still ? 2.3 : 4.2, 0));
   if (!play) { want.set(Math.sin(t * .1) * 30, 18, 24 + Math.cos(t * .1) * 10); }
-  cam.position.lerp(want, play ? .08 : .02); cam.lookAt(play ? ball.position.clone().addScaledVector(back, 3) : new THREE.Vector3(0, 0, -18));
+  cam.position.lerp(want, play ? .08 : .02); cam.lookAt(play ? ball.position.clone().addScaledVector(back, 5) : new THREE.Vector3(0, 0, -18));
   sun.position.copy(ball.position).add(new THREE.Vector3(-40, 28, -10)); sun.target.position.copy(ball.position);
   if (window.__mill) window.__mill.rotation.z += dt * .8; if (water.userData.sh) water.userData.sh.uniforms.uT.value = t;
   toastT -= dt; if (toastT < 0) toast.style.opacity = 0;
