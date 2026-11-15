@@ -398,6 +398,15 @@ def match_template_unit(unit: Any, template_units: list) -> Optional[str]:
     return best
 
 
+def _aa_score(skill) -> float:
+    """AA score recorded in the template's SKILL.json ("aa_score"), 0 when none."""
+    try:
+        meta = seeds_dir() / Path(skill.template_dir).name / "SKILL.json"
+        return float(json.loads(meta.read_text(encoding="utf-8")).get("aa_score", 0.0))
+    except Exception:
+        return 0.0
+
+
 def find_build_skill(platform: str, genre: str, scale: str):
     """Best template skill for a build: same platform required; prefer same
     genre, then the nearest scale tier, then quality."""
@@ -417,8 +426,11 @@ def find_build_skill(platform: str, genre: str, scale: str):
             dist = abs(SCALE_ORDER.index(normalize_scale(s.scale)) - want)
             # same family (same core loop) counts as a genre match: a "space
             # shooter" build may use a "twin-stick" template, never a platformer.
-            key = (int((s.genre or "") == genre), int(family_key(platform, s.genre) == family_key(platform, genre)),
-                   -dist, s.quality_score or 0.0)
+            same_fam = int(family_key(platform, s.genre) == family_key(platform, genre))
+            # PROSPER_AA_PREFER=1: within the build's family, the template with the best measured AA score wins
+            # over an exact genre-name match (scripts/aa/aa_eval.py; Docs/AA-LOOP.md).
+            aa = _aa_score(s) * same_fam if os.getenv("PROSPER_AA_PREFER", "0") == "1" else 0.0
+            key = (aa, int((s.genre or "") == genre), same_fam, -dist, s.quality_score or 0.0)
             if best_key is None or key > best_key:
                 best, best_key = s, key
         return best

@@ -117,7 +117,7 @@ FAMILIES_3D: dict[str, tuple[str, list[str]]] = {
     "racing_3d": ("Vehicle racing on a 3D track: kart, arcade racer, drift, time trial",
                   ["racing", "racer", "race", "kart", "drift", "lap", "time trial", "rally", "car", "driving"]),
     "platformer_3d": ("3D platforming: collect-a-thon, obstacle course, parkour",
-                      ["platformer", "parkour", "obstacle course", "collectathon", "collect-a-thon", "jump", "climb",
+                      ["platformer", "skyislands", "sky islands", "floating islands", "parkour", "obstacle course", "collectathon", "collect-a-thon", "jump", "climb",
                        "mario 64", "obby"]),
     "survival_coop_3d": ("Co-op survival and crafting: gather, build, defend, persist a shared world",
                          ["survival", "crafting", "craft", "base building", "build a base", "co-op", "coop", "sandbox",

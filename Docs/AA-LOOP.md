@@ -435,3 +435,10 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - Generating it took HF_TOKEN_3's free quota. Tokens 1 and 2 were out of quota for about 22 hours.
   - 4 judgings: 7.0, 7.0, 7.0, 7.0. **Mean 7.0, the best and steadiest so far.** Models are 6.5–7.0.
   - More detailed prompts lift model quality. The other slots (star, rock, chest and the hero) can be regenerated the same way as quota allows.
+- Routing: with `PROSPER_AA_PREFER=1`, `find_build_skill` ranks templates within a family by the `aa_score` in their SKILL.json, ahead of an exact genre-name match.
+  - Sky Islands has aa_score 7.0; Sky Hop (the old platformer) has 5.75.
+  - Platformer briefs now get Sky Islands; other families are unchanged. Verified for platformer_3d and racing_3d.
+  - "skyislands" and "floating islands" were added to the platformer_3d signals.
+  - tests/test_build_skills.py::test_save_find_and_inject was already failing before this change (a Phaser injection assertion); the other 13 tests pass.
+  - The generation quota is used up until about 06:00 UTC tomorrow.
+  - Next: run aa01 end to end through the pipeline with PROSPER_AA_PREFER=1 and PROSPER_GENCAST=1, without stepping in, to get the first unattended score.
