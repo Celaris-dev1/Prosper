@@ -523,3 +523,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
     - Gate: playable, 247 draw calls.
     - AA against aa08: 4.5 / 5.0, then 5.5 / 5.5 after camera, water and shadow fixes. Baseline 5.0.
     - Ship models (4.5–5.0) are the weak point.
+- 14:14 tick, Harbor Raid (each step judged 3 times against aa08):
+  - Ship detail: planked vertex-colour hull with a gold wale and green bottom, a stern transom with lit windows and a lantern, railings, a bowsprit, a crow's nest and rigging lines. Models went from 4.5–5.0 to 6.0; scores 6.0, 6.0, 5.5.
+  - Sea shader: procedural wave normals, a sun glint and a Fresnel sky reflection replace the dashed caustics the judges called "a printed mat". Scaling the water colour by lit brightness keeps the ship shadows.
+    - A bad edit dropped scene.add(water) for one round. Found it with a browser probe and fixed it.
+  - Result: 6.0, 6.0, 6.0. aa_score is now 6.0; the aa08 baseline was 5.0.
