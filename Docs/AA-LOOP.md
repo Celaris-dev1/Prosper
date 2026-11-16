@@ -675,3 +675,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Sky Islands with a depth-of-field BokehPass (focus 7.5 m, tilt-shift softening of the far islands): 7.0, 7.0, 7.0, with camera at 6.0-7.0. Reverted.
 - Plateau summary after about 45 Sky Islands judgements: every change lands on an overall 7.0 from both judges. The changes covered the cast, grass, AO, strata, coins, logs, fog, the cel style and DOF. The remaining levers are outside scene code: (1) a higher-fidelity image-to-3D model or more ZeroGPU quota (HF PRO gives 25 min a day versus about 1.5 min free), so every slot can be regenerated and retried; (2) hand-authored hero assets; (3) a recalibration of the AA bar against a reference set, because the two judges may cap stylised browser games at 7.0.
 - AA count: 0/10.
+
+### 16:14 UTC tick: Canyon Kart (aa02 family) first playable
+- New template source `templates_src/canyonkart/` (head.js for the canyon terrain + tail.js for the race, concatenated into main.js). It has a closed Catmull-Rom track (600 samples), a textured road ribbon (edge lines, dashed centre line), instanced red/white curbs, a chequered start gantry, three boost pads, about 70 merged saguaro cacti, procedural karts (tub, nose, wing, four spinning wheels, helmeted driver; the cast hero rides the player kart), five AI rivals on lane offsets with their own top speeds, lap and position tracking, a results screen with restart, a chase camera and a HUD (lap, place, km/h). The probe is installed and the player has userData.body.
+- First judgement: 5.0 (HUD 7, camera 7, models 4.5). Defects visible in the shots: the asphalt ribbon is hidden under the terrain (only the curbs show), and the karts are blocky. Not yet a seed.
+- AA count: 0/10.
