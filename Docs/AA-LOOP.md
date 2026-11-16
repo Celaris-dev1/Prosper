@@ -600,3 +600,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - AA count: 0/10.
 - Lumber Valley: applied the skinned `fitH` fix, contact-AO decals under the trees and props, and glowing eyes plus a danger ring that pulses faster while the bear chases. Judged 3 times: 6.0, 6.0, 6.0 (no change). Judges want: a real saw blade, plank stacks and a log ramp at the mill; a denser forest with stumps and fallen logs; and readable pine trees. Next Lumber Valley pass: the sawmill props and forest density.
 - AA count: 0/10.
+
+### 03:14 UTC tick
+- Lumber Valley sawmill: metal saw blade with a hub, red blade guard, a log on a ramp into the saw, a stack of 10 finished planks and a SAWMILL sign. Forest: 40 merged stumps and fallen logs among the groves.
+- Judged 3 times: 6.0, 6.5, 6.0 (was 6.0). Art direction is now 7.0, but lighting fell to 5.5-6.0: grey haze and a flat grey mountain band. The sawmill sits off-screen in the play shots. Next: clear the haze, add sky-gradient mountains and frame the mill.
+- AA count: 0/10.

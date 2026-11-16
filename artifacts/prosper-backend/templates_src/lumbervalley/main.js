@@ -149,9 +149,17 @@ const mill = new THREE.Group(); { const wood = new THREE.MeshStandardMaterial({ 
   const p3 = p1.clone(), p4 = p1.clone(); p3.position.set(-2.35, 1.9, -1.85); p4.position.set(2.35, 1.9, -1.85); mill.add(p3, p4);
   const pile = new THREE.Group(); for (let k = 0; k < 6; k++) { const lg = new THREE.Mesh(new THREE.CylinderGeometry(.25, .25, 2.2, 12), [logM, endM, endM]); lg.rotation.x = Math.PI / 2; lg.position.set(-3.6 + (k % 3) * .52 + (k > 2 ? .26 : 0), .25 + (k > 2 ? .44 : 0), 0); pile.add(lg); } mill.add(pile);
   const bg = new THREE.CylinderGeometry(.9, .9, .06, 48); { const bp = bg.attributes.position; for (let i = 0; i < bp.count; i++) { const x = bp.getX(i), z = bp.getZ(i), rr = Math.hypot(x, z); if (rr > .85) { const a = Math.atan2(z, x), k = 1 + ((a * 24 / Math.PI) % 2 < 1 ? .08 : 0); bp.setX(i, x * k); bp.setZ(i, z * k); } } bg.computeVertexNormals(); }
-  const blade = new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0, roughness: .45 })); blade.rotation.x = Math.PI / 2; blade.position.set(0, 1.3, 0); mill.userData.blade = blade;
+  const blade = new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: .85, roughness: .28 })); { const hub = new THREE.Mesh(new THREE.CylinderGeometry(.18, .18, .12, 16), dark); blade.add(hub); } blade.rotation.x = Math.PI / 2; blade.position.set(0, 1.3, 0); mill.userData.blade = blade;
   const table = new THREE.Mesh(new THREE.BoxGeometry(3.6, .2, 1.2), wood); table.position.set(0, .9, 0);
   const stack = new THREE.Group(); mill.userData.stack = stack; stack.position.set(1.7, .4, 1.2);
+  // finished planks, a log ramp into the saw, a red blade guard and a hanging sign: reads as a working sawmill
+  const plankM = new THREE.MeshStandardMaterial({ color: 0xd8a868, roughness: .8 });
+  for (let k = 0; k < 10; k++) { const pk = new THREE.Mesh(new THREE.BoxGeometry(2.4, .12, .4), plankM); pk.position.set(3.4 + (k % 2) * .45 - .2, .06 + Math.floor(k / 2) * .13, -.9 + (k % 2) * .05); pk.rotation.y = Math.PI / 2 + (k % 3 - 1) * .04; mill.add(pk); }
+  for (const sd of [-.45, .45]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(.14, .14, 3), dark); rail.position.set(-2.2 + sd, .55, 1.6); rail.rotation.x = -.28; rail.rotation.y = Math.PI / 2; mill.add(rail); }
+  { const lg = new THREE.Mesh(new THREE.CylinderGeometry(.24, .24, 1.6, 12), [logM, endM, endM]); lg.rotation.z = Math.PI / 2; lg.position.set(-1.5, 1.15, 0); mill.add(lg); }
+  { const guard = new THREE.Mesh(new THREE.TorusGeometry(1.0, .07, 6, 24, Math.PI), new THREE.MeshStandardMaterial({ color: 0xc8322a, roughness: .5 })); guard.position.set(0, 1.3, 0); mill.add(guard); }
+  { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const x = cv.getContext('2d'); x.fillStyle = '#5a3a22'; x.fillRect(0, 0, 256, 64); x.fillStyle = '#f4e2b8'; x.font = 'bold 40px Georgia, serif'; x.textAlign = 'center'; x.fillText('SAWMILL', 128, 46);
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(2.4, .6, .08), [dark, dark, dark, dark, new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(cv), roughness: .8 }), dark]); sign.position.set(0, 3.35, 2.05); mill.add(sign); }
   mill.add(base, back, p1, p2, roof, blade, table, stack); mill.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); }
 scene.add(mill);
 const plankM = new THREE.MeshStandardMaterial({ color: 0xe8c48a, roughness: .7 });
@@ -178,6 +186,12 @@ async function loadModels() {
   for (let i = 0; i < n * 3 && trees.length < n; i++) { const a = rnd() * 6.283, d = 8 + rnd() * 20, x = Math.cos(a) * d, z = Math.sin(a) * d;
     if (Math.hypot(x - MILL.x, z - MILL.z) < 6 || Math.hypot(x, z - 4) < 5 || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 3)) continue;
     plantTree(x, z, 'grown'); }
+  // forest dressing: old stumps and fallen logs scattered among the groves
+  { const stM = new THREE.MeshStandardMaterial({ color: 0x6a4a2a, roughness: .9 }); const parts = [], ends = [];
+    for (let i = 0; i < 40; i++) { const a = rnd() * 6.283, d = 9 + rnd() * 24, x = Math.cos(a) * d, z = Math.sin(a) * d, y = groundY(x, z); if (y === null || Math.hypot(x - MILL.x, z - MILL.z) < 6 || Math.hypot(x, z - 4) < 5) continue;
+      if (i % 2) { const g = new THREE.CylinderGeometry(.3, .38, .45, 10); g.translate(x, y + .22, z); parts.push(g); }
+      else { const g = new THREE.CylinderGeometry(.22, .26, 2.2 + rnd(), 10); g.rotateZ(Math.PI / 2); g.rotateY(rnd() * 6.28); g.translate(x, y + .2, z); parts.push(g); } }
+    if (parts.length) { const m = new THREE.Mesh(mergeGeometries(parts), stM); m.castShadow = m.receiveShadow = true; scene.add(m); } }
   // soft contact shadows (baked-AO style) under trees and props, one instanced draw
   const aoC = document.createElement('canvas'); aoC.width = aoC.height = 64; { const x = aoC.getContext('2d'), gr = x.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); }
   const aoG = new THREE.PlaneGeometry(1, 1); aoG.rotateX(-Math.PI / 2); const aoList = [];
