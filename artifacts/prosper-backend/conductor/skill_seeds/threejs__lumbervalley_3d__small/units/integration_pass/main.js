@@ -19,10 +19,10 @@ const BASE = './asset_manifest/';
 const R = new THREE.WebGLRenderer({ antialias: true });
 R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setSize(innerWidth, innerHeight);
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
-R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.85;
+R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.92;
 document.body.style.margin = '0'; document.body.style.overflow = 'hidden'; document.body.appendChild(R.domElement);
 installProbe(R, { sceneName: () => S.mode });   // the pipeline's 3D play gate reads window.__prosper
-const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xe8cfa8, 30, 160);
+const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xf3d6ae, 50, 300);
 const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 400);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
   vertexShader: 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -32,7 +32,7 @@ const sun = new THREE.DirectionalLight(0xffb070, 6.2); sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, far: 150 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; scene.add(sun, sun.target);
 const rim = new THREE.DirectionalLight(0x9fc8ff, 1.6); rim.position.set(30, 20, 40); scene.add(rim);
-scene.add(new THREE.HemisphereLight(0x9cc4ff, 0x6a4a3a, 0.28));
+scene.add(new THREE.HemisphereLight(0xa8ccff, 0x6a4a3a, 0.4));
 const pm = new THREE.PMREMGenerator(R);
 { const env = new THREE.Scene(); env.add(new THREE.Mesh(new THREE.SphereGeometry(10, 16, 8), new THREE.MeshBasicMaterial({ color: 0xbcd4ff, side: THREE.BackSide })));
   scene.environment = pm.fromScene(env, 0.04).texture; scene.environmentIntensity = 0.32; }
@@ -87,9 +87,9 @@ for (let k = 0; k + 1 < 0; k++) {
 }
 // mountains ringing the valley: jittered low-poly cones, green foot and rock top, with snow caps on the tallest
 { const mm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
-  for (let i = 0; i < 34; i++) { const a = i / 34 * 6.283 + rnd() * .15, d = 92 + rnd() * 40, h = 26 + rnd() * 34, g = new THREE.ConeGeometry(h * .8, h, 9, 5), gp = g.attributes.position, col = [], c = new THREE.Color();
+  for (let i = 0; i < 34; i++) { const a = i / 34 * 6.283 + rnd() * .15, d = 150 + rnd() * 50, h = 30 + rnd() * 30, g = new THREE.ConeGeometry(h * .9, h, 9, 5), gp = g.attributes.position, col = [], c = new THREE.Color();
     for (let q = 0; q < gp.count; q++) { const y = gp.getY(q) / h + .5, k = 1 + (hsh(q, i) - .5) * .4 * (1 - y); gp.setX(q, gp.getX(q) * k); gp.setZ(q, gp.getZ(q) * k);
-      c.set(y < .45 ? 0x3f6e38 : y < .8 ? 0x7d7468 : 0xf2f2f5); if (y > .8 && h < 40) c.set(0x8a8174); c.offsetHSL(0, 0, (hsh(q, i + 9) - .5) * .06); col.push(c.r, c.g, c.b); }
+      c.set(y < .45 ? 0x3f6e38 : y < .8 ? 0x7d7468 : 0xf2f2f5); if (y > .8 && h < 40) c.set(0x8a8174); c.offsetHSL(0, 0, (hsh(q, i + 9) - .5) * .06); c.lerp(new THREE.Color(0x8fb0d0), .45 + (d - 150) / 50 * .2); col.push(c.r, c.g, c.b); }   // aerial perspective: distant ranges go blue
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.toNonIndexed(); g.computeVertexNormals();
     const m = new THREE.Mesh(g, mm); m.position.set(Math.cos(a) * d, h / 2 - 3, Math.sin(a) * d); scene.add(m); } }
 const water = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshStandardMaterial({ color: 0x5a9bd4, roughness: .25 }));

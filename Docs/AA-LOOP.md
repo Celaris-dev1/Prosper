@@ -605,3 +605,9 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Lumber Valley sawmill: metal saw blade with a hub, red blade guard, a log on a ramp into the saw, a stack of 10 finished planks and a SAWMILL sign. Forest: 40 merged stumps and fallen logs among the groves.
 - Judged 3 times: 6.0, 6.5, 6.0 (was 6.0). Art direction is now 7.0, but lighting fell to 5.5-6.0: grey haze and a flat grey mountain band. The sawmill sits off-screen in the play shots. Next: clear the haze, add sky-gradient mountains and frame the mill.
 - AA count: 0/10.
+
+### 04:14 UTC tick
+- Lumber Valley haze pass: fog pushed back (50-300 m), more hemisphere fill, exposure 0.92. Then the mountain ring moved out to 150-200 m and shortened, with an aerial-perspective blue tint, so the green wall is replaced by blue ranges with some sky visible.
+- Judged 6 times: all 6.0, with lighting at 5.5-6.0. The judges still call the lighting flat. Kept, because the frames read better and nothing regressed. The repair gate was run on a copy.
+- Lumber Valley is limited by flat ground and the generated models. It moves to the regeneration queue after Sky Islands and Golf Isle.
+- AA count: 0/10.
