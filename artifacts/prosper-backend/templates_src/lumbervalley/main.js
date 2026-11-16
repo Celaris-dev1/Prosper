@@ -50,8 +50,8 @@ const flatten = (o) => { o.updateMatrixWorld(true); const by = new Map();
     if (g.index) g = g.toNonIndexed(); if (!g.attributes.normal) g.computeVertexNormals(); g.morphAttributes = {}; (by.get(m.material) || by.set(m.material, []).get(m.material)).push(g); });
   const out = new THREE.Group(); for (const [mat, gs] of by) { const ok = gs.filter((g) => !!g.attributes.uv === !!gs[0].attributes.uv); const mg = ok.length > 1 ? mergeGeometries(ok) : ok[0]; if (!mg) continue;
     const mm = new THREE.Mesh(mg, mat); mm.castShadow = mm.receiveShadow = true; out.add(mm); } return out; };
-const fitH = (o, h) => { const w = new THREE.Group(); const b = new THREE.Box3().setFromObject(o), z = b.getSize(new THREE.Vector3()); o.scale.multiplyScalar(h / Math.max(z.y, 1e-3));
-  const b2 = new THREE.Box3().setFromObject(o), c = b2.getCenter(new THREE.Vector3()); o.position.sub(new THREE.Vector3(c.x, b2.min.y, c.z)); w.add(o); return w; };
+const fitH = (o, h) => { const w = new THREE.Group(); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o, true), z = b.getSize(new THREE.Vector3()); o.scale.multiplyScalar(h / Math.max(z.y, 1e-3));
+  o.updateMatrixWorld(true); const b2 = new THREE.Box3().setFromObject(o, true), c = b2.getCenter(new THREE.Vector3()); o.position.sub(new THREE.Vector3(c.x, b2.min.y, c.z)); w.add(o); return w; };
 
 // ---------- islands ----------
 const tops = [];
@@ -169,17 +169,26 @@ async function loadModels() {
   const eg = got['character-enemy'];
   const bm = eg ? fitH(flatten(prep(eg.scene)), 2.0) : new THREE.Mesh(new THREE.DodecahedronGeometry(.9), new THREE.MeshStandardMaterial({ color: 0x5a3a2a, flatShading: true }));
   bear.add(bm); bear.position.set(18, 0, 14);
+  { // glowing eyes and a pulsing danger ring so the bear reads as the threat
+    const em = new THREE.MeshBasicMaterial({ color: 0xff4a1a, toneMapped: false }); for (const x of [-.2, .2]) { const e = new THREE.Mesh(new THREE.SphereGeometry(.09, 8, 6), em); e.position.set(x, 1.45, .7); bear.add(e); }
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.85, 40), new THREE.MeshBasicMaterial({ color: 0xff3a2a, transparent: true, opacity: .5, depthWrite: false, toneMapped: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = .07; bear.add(ring); bear.userData.ring = ring; }
   // trees in groves, kept clear of the sawmill and the start
   const tg = got.tree; treeBase = tg ? fitH(flatten(prep(tg.scene)), 4.4) : null;
   const n = { easy: 26, normal: 22, hard: 18 }[CFG.difficulty] || 22;
   for (let i = 0; i < n * 3 && trees.length < n; i++) { const a = rnd() * 6.283, d = 8 + rnd() * 20, x = Math.cos(a) * d, z = Math.sin(a) * d;
     if (Math.hypot(x - MILL.x, z - MILL.z) < 6 || Math.hypot(x, z - 4) < 5 || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 3)) continue;
     plantTree(x, z, 'grown'); }
+  // soft contact shadows (baked-AO style) under trees and props, one instanced draw
+  const aoC = document.createElement('canvas'); aoC.width = aoC.height = 64; { const x = aoC.getContext('2d'), gr = x.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); }
+  const aoG = new THREE.PlaneGeometry(1, 1); aoG.rotateX(-Math.PI / 2); const aoList = [];
   const deco = (nm, h, count) => { const g = got[nm]; if (!g) return; const base = fitH(flatten(prep(g.scene)), h);
     for (let i = 0; i < count; i++) { const a = rnd() * 6.283, d = 6 + rnd() * 24, x = Math.cos(a) * d, z = Math.sin(a) * d, y = groundY(x, z);
       if (y === null || Math.hypot(x - MILL.x, z - MILL.z) < 6 || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 2)) continue;
-      const c = base.clone(); c.position.set(x, y, z); c.rotation.y = rnd() * 6.28; c.scale.setScalar(.8 + rnd() * .5); scene.add(c); } };
+      const c = base.clone(); c.position.set(x, y, z); c.rotation.y = rnd() * 6.28; c.scale.setScalar(.8 + rnd() * .5); scene.add(c); aoList.push([x, y + .04, z, h * 1.9 * c.scale.x]); } };
   deco('rock', 1.2, 8); deco('chest', .9, 1);
+  for (const t of trees) { const y = groundY(t.x, t.z); if (y !== null) aoList.push([t.x, y + .04, t.z, 3.4]); }
+  if (aoList.length) { const ao = new THREE.InstancedMesh(aoG, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(aoC), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), aoList.length); const m4 = new THREE.Matrix4();
+    aoList.forEach(([x, y, z, s2], i) => ao.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(s2, 1, s2)))); scene.add(ao); }
 }
 function treeMesh() { if (treeBase) return treeBase.clone(); const g = new THREE.Group(); const tr = new THREE.Mesh(new THREE.CylinderGeometry(.25, .35, 2, 8), logM); tr.position.y = 1; const cr = new THREE.Mesh(new THREE.IcosahedronGeometry(1.4, 1), new THREE.MeshStandardMaterial({ color: 0x3f8f3a, flatShading: true })); cr.position.y = 2.8; g.add(tr, cr); return g; }
 function plantTree(x, z, state) { const y = groundY(x, z) ?? 0; const g = treeMesh(); g.position.set(x, y, z); g.rotation.y = rnd() * 6.28; g.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); scene.add(g);
@@ -235,7 +244,7 @@ function frame(now) {
   S.hurt = Math.max(0, S.hurt - dt); const bd = bear.position.distanceTo(hero.position), chase = play && bd < 12 && S.hurt <= 0;
   const target = chase ? hero.position : new THREE.Vector3(Math.cos(t * .13) * 20, 0, Math.sin(t * .17) * 20);
   const to = target.clone().sub(bear.position).setY(0); if (to.length() > .5) { to.normalize(); bear.position.addScaledVector(to, dt * (chase ? ({ easy: 3, normal: 4, hard: 5 }[CFG.difficulty] || 4) : 1.6)); bear.rotation.y = Math.atan2(to.x, to.z); }
-  bear.position.y = groundY(bear.position.x, bear.position.z) ?? 0; bear.children[0] && (bear.children[0].position.y = Math.abs(Math.sin(t * (chase ? 9 : 4))) * .12);
+  bear.position.y = groundY(bear.position.x, bear.position.z) ?? 0; if (bear.userData.ring) bear.userData.ring.material.opacity = (chase ? .6 : .35) + Math.sin(t * (chase ? 10 : 4)) * .15; bear.children[0] && (bear.children[0].position.y = Math.abs(Math.sin(t * (chase ? 9 : 4))) * .12);
   if (play && bd < 1.5 && S.hurt <= 0) { S.hurt = 2.5; vy = 6; hero.position.addScaledVector(to, 2.5); if (S.carrying) { say('THE BEAR GOT YOUR LOGS!'); S.carrying = 0; syncBack(); } else say('OUCH!'); }
   hero.visible = !(S.hurt > 1.5 && Math.floor(t * 12) % 2);
   mill.userData.blade.rotation.y += dt * 12; mill.position.set(MILL.x, groundY(MILL.x, MILL.z) ?? 0, MILL.z);

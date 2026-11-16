@@ -598,3 +598,5 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 ### 02:14 UTC tick
 - Dry-ran `scripts/aa/regen_cast.py` ahead of the quota reset and found a bug: `HERE` pointed at `scripts/` instead of the backend root, so `img2model` and `clean_cards` failed to import. Fixed (parents[2]). Rerun: the pipeline now gets as far as the FLUX call, and all three tokens still report 0 s of ZeroGPU quota. The 06:14 tick runs the full regeneration.
 - AA count: 0/10.
+- Lumber Valley: applied the skinned `fitH` fix, contact-AO decals under the trees and props, and glowing eyes plus a danger ring that pulses faster while the bear chases. Judged 3 times: 6.0, 6.0, 6.0 (no change). Judges want: a real saw blade, plank stacks and a log ramp at the mill; a denser forest with stumps and fallen logs; and readable pine trees. Next Lumber Valley pass: the sawmill props and forest density.
+- AA count: 0/10.
