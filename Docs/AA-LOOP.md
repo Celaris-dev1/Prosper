@@ -670,3 +670,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Found that Golf Isle and Lumber Valley import GTAOPass but never add it, and lack the Sky Islands grade/vignette ShaderPass, which looked like the reason for their 1-point lighting gap. Ported both passes into each.
 - Judged: Golf Isle 7.0, 7.0, 7.0 (lighting 6.0-6.5); Lumber Valley 6.0, 6.0 (lighting 5.5-6.0). No lighting gain, so the post stack is not the cause; the gap comes from scene composition. Reverted, since the AO pass costs frame time for nothing.
 - AA count: 0/10.
+
+### 15:14 UTC tick
+- Sky Islands with a depth-of-field BokehPass (focus 7.5 m, tilt-shift softening of the far islands): 7.0, 7.0, 7.0, with camera at 6.0-7.0. Reverted.
+- Plateau summary after about 45 Sky Islands judgements: every change lands on an overall 7.0 from both judges. The changes covered the cast, grass, AO, strata, coins, logs, fog, the cel style and DOF. The remaining levers are outside scene code: (1) a higher-fidelity image-to-3D model or more ZeroGPU quota (HF PRO gives 25 min a day versus about 1.5 min free), so every slot can be regenerated and retried; (2) hand-authored hero assets; (3) a recalibration of the AA bar against a reference set, because the two judges may cap stylised browser games at 7.0.
+- AA count: 0/10.
