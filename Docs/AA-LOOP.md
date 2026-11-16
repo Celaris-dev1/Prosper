@@ -611,3 +611,9 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Judged 6 times: all 6.0, with lighting at 5.5-6.0. The judges still call the lighting flat. Kept, because the frames read better and nothing regressed. The repair gate was run on a copy.
 - Lumber Valley is limited by flat ground and the generated models. It moves to the regeneration queue after Sky Islands and Golf Isle.
 - AA count: 0/10.
+
+### 05:14 UTC tick
+- Quota probe: HF_TOKEN had quota again and generated the coin, but the cleanup step failed with "No module named trimesh" in the eval venv, which wasted that generation. Fixes: (1) `regen_cast.py` now resumes from an existing `<slot>.gen.glb` and skips finished slots, so a post-GPU failure never costs quota again; (2) trimesh and scipy added to requirements.txt; (3) every prompt now asks for "single isolated object, no pedestal, no base", because FLUX drew the coin on a pedestal that gets baked into the mesh.
+- The coin was finished from the saved generation with no GPU, but it is not used: Sky Islands draws its coin in code, and this mesh has the pedestal.
+- HF_TOKEN_2 and HF_TOKEN_3 still have 0 s of quota. Their quota appears to reset on a rolling 24 h window from yesterday's exhaustion (about 08:16 UTC), not at 06:00.
+- AA count: 0/10.

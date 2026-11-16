@@ -22,14 +22,14 @@ sys.path.insert(0, str(HERE / "scripts" / "assets"))
 PROMPTS = {
     # the judges said the green-clad fox blends into the meadow: warm orange and cream, a red scarf, no green
     "character-hero": "a heroic young fox adventurer standing, bright orange fur with cream muzzle, chest and tail tip, "
-                      "red scarf, small brown leather satchel, big expressive eyes, chunky boots, highly detailed sculpt",
+                      "red scarf, small brown leather satchel, big expressive eyes, chunky boots, highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
     "coin": "a thick polished gold coin standing on its edge, embossed star in the centre, beveled rim with notches, "
-            "warm metallic gold, highly detailed sculpt",
+            "warm metallic gold, highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
     "tree": "a whimsical storybook oak tree with a twisting trunk, layered rounded canopy clumps in fresh greens, a few "
-            "orange fruits, exposed roots, highly detailed sculpt",
+            "orange fruits, exposed roots, highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
     "rock": "a cluster of three mossy rounded boulders with cracks and small ferns, warm grey stone with green moss caps, "
-            "highly detailed sculpt",
-    "chest": "a sturdy wooden treasure chest with curved lid, iron bands, gold lock plate and rivets, highly detailed sculpt",
+            "highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
+    "chest": "a sturdy wooden treasure chest with curved lid, iron bands, gold lock plate and rivets, highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
 }
 
 
@@ -37,13 +37,18 @@ def make(slot: str, out_dir: Path) -> bool:
     import img2model
     from clean_cards import clean
     out = out_dir / f"{slot}.glb"
+    if out.exists():
+        print(f"[regen] {slot}: already done")
+        return True
     for key in ["HF_TOKEN"] + [f"HF_TOKEN_{i}" for i in range(2, 10)]:
         tok = os.getenv(key)
         if not tok:
             continue
         os.environ["HF_TOKEN"] = tok
         try:
-            raw = img2model.make(out_dir / f"{slot}.gen.glb", PROMPTS[slot])
+            gen = out_dir / f"{slot}.gen.glb"
+            # resume: a model that already came back from the GPU is never generated twice (quota is tiny)
+            raw = gen if gen.exists() and gen.stat().st_size > 10000 else img2model.make(gen, PROMPTS[slot])
             clean(raw, out_dir / f"{slot}.clean.glb")
             subprocess.run(["npx", "--yes", "gltfpack@0.21.0", "-i", str(out_dir / f"{slot}.clean.glb"), "-o", str(out),
                             "-si", "0.35", "-noq"], check=True, capture_output=True, timeout=300)
