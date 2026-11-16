@@ -105,15 +105,24 @@ const cloudM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, t
 for (let i = 0; i < 16; i++) { const parts = []; for (let k = 0; k < 5; k++) { const b = new THREE.SphereGeometry(2 + rnd() * 2, 12, 8); b.scale(1, .6, 1); b.translate(k * 2.5 - 5, rnd(), rnd() * 2); parts.push(b); } const g = new THREE.Mesh(mergeGeometries(parts), cloudM);
   const a = rnd() * 6.28, d = 60 + rnd() * 60; g.position.set(Math.cos(a) * d, -8 + rnd() * 22, Math.sin(a) * d - 40); scene.add(g); }
 // cone grass and flowers (the judges scored the scene lower without them)
+const WIND = { value: 0 };
 { const tuft = new THREE.ConeGeometry(.06, .45, 3); tuft.translate(0, .22, 0); const flow = new THREE.IcosahedronGeometry(.09, 0); flow.translate(0, .3, 0);
-  const T = [], F = [], B = []; const blade = new THREE.PlaneGeometry(.08, .55, 1, 3); { const bp = blade.attributes.position; for (let i = 0; i < bp.count; i++) { const y = bp.getY(i) + .275; bp.setY(i, y); bp.setZ(i, y * y * .5); } blade.computeVertexNormals(); }
+  const T = [], F = [], B = [];
+  // grass clump: three curved blades fanned around the stem, dark at the root and sunlit at the tip
+  const blade = (() => { const parts = []; for (let k = 0; k < 3; k++) { const g = new THREE.PlaneGeometry(.08, .55, 1, 3), bp = g.attributes.position, col = [];
+      for (let i = 0; i < bp.count; i++) { const y = bp.getY(i) + .275; bp.setY(i, y * (.85 + k * .12)); bp.setZ(i, y * y * .5); const v = .55 + y * .9; col.push(v, v, v); }
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.rotateY(k * 2.094); g.translate(Math.cos(k * 2.094) * .04, 0, Math.sin(k * 2.094) * .04); parts.push(g); }
+    const m = mergeGeometries(parts); m.computeVertexNormals(); return m; })();
   for (const is of ISLES) for (let i = 0; i < is.r * is.r * 4; i++) { const a = rnd() * 6.283, d = Math.sqrt(rnd()) * is.r * .85, x = is.cx + Math.cos(a) * d, z = is.cz + Math.sin(a) * d, y = groundY(x, z);
     if (y !== null) (rnd() < .12 ? F : rnd() < .5 ? T : B).push([x, y, z, .7 + rnd() * .7]); }
-  const inst = (geo, list, tint) => { const m = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: .9, side: THREE.DoubleSide }), list.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
+  const inst = (geo, list, tint, sway) => { const mat = new THREE.MeshStandardMaterial({ roughness: .9, side: THREE.DoubleSide, vertexColors: !!geo.attributes.color });
+    // wind: bend each blade by height, phase from its world position
+    if (sway) mat.onBeforeCompile = (sh) => { sh.uniforms.uWind = WIND; sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 wp0 = instanceMatrix * vec4(0.,0.,0.,1.); float bend = position.y * position.y * 1.6; transformed.x += sin(uWind * 1.7 + wp0.x * .35 + wp0.z * .2) * .09 * bend; transformed.z += cos(uWind * 1.3 + wp0.z * .3) * .05 * bend;'); };
+    const m = new THREE.InstancedMesh(geo, mat, list.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
     list.forEach(([x, y, z, s], i) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28); M.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(s, s, s)); m.setMatrixAt(i, M); m.setColorAt(i, tint(c)); });
     m.receiveShadow = true; scene.add(m); };
-  inst(tuft, T, (c) => c.setHSL(.25 + rnd() * .07, .5 + rnd() * .15, .18 + rnd() * .12));
-  inst(blade, B, (c) => c.setHSL(.22 + rnd() * .08, .55, .2 + rnd() * .14));
+  inst(tuft, T, (c) => c.setHSL(.25 + rnd() * .07, .5 + rnd() * .15, .18 + rnd() * .12), true);
+  inst(blade, B, (c) => c.setHSL(.22 + rnd() * .08, .55, .2 + rnd() * .14), true);
   inst(flow, F, (c) => c.setHex([0xffffff, 0xffd84a, 0xff7aa8, 0xb48cff][Math.floor(rnd() * 4)])); }
 
 // ---------- HUD ----------
@@ -198,7 +207,7 @@ comp.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexSha
   fragmentShader: 'uniform sampler2D tDiffuse;varying vec2 v;void main(){vec3 c=texture2D(tDiffuse,v).rgb;float l=dot(c,vec3(.299,.587,.114));c=mix(vec3(l),c,1.15);c=pow(c,vec3(1.06));c*=mix(.78,1.,smoothstep(.95,.35,length(v-.5)*1.3));gl_FragColor=vec4(c,1.);}' }));
 let t0 = performance.now(), vy = 0;
 function frame(now) {
-  const dt = Math.min(.05, (now - t0) / 1000); t0 = now; const t = now / 1000;
+  const dt = Math.min(.05, (now - t0) / 1000); t0 = now; const t = now / 1000; WIND.value = t;
   const play = S.mode === 'play';
   const f = play ? ((keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? .6 : 0)) : 0;
   const turn = play ? ((keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0)) : 0;

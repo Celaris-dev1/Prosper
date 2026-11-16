@@ -631,3 +631,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Lumber Valley with the regenerated cast (hero, tree, rock, chest): 6.5, 6.0, 6.0. With the bear added as well: 6.0, 6.5, 6.0. Models are now 6.5-7.0 (was 6.0); lighting stays at 5.5. Promoted the cast and bear, with `.castlock`.
 - The lighting rig in Lumber Valley is nearly the same as in Sky Islands (which gets lighting 7.0). The difference is composition: a big flat field with no depth layers. Next: give Lumber Valley layered depth (a river, terraced slopes, a tree line).
 - AA count: 0/10.
+
+### 08:14 UTC tick
+- Sky Islands grass: each blade is now a three-blade curved clump with a root-to-tip colour gradient, plus a GPU wind sway (per-instance phase) on the blades and tufts. Judged 3 times: 7.0, 7.0, 7.0; art direction went from 7.0-7.5 to 7.5-8.0, and camera, lighting and HUD are 7.0-8.0. Promoted; the repair gate passes.
+- What still blocks 7.5 (both judges agree): flat single-green island tops (they want dirt paths and patches), stars shown where the brief says 20 coins, and the brief's spinning logs and beetles not visible.
+- AA count: 0/10.
