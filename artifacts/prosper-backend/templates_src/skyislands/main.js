@@ -169,10 +169,17 @@ async function loadModels() {
   // stars along the route
   const sg = got.star; const starM = new THREE.MeshStandardMaterial({ color: 0xffc83a, metalness: .3, roughness: .35, emissive: 0xffa000, emissiveIntensity: .5 });
   // pickup knob: 'star' uses the star model; 'coin' and 'gem' are built here (polished gold coin with a stamped rim, faceted gem)
-  const gold = new THREE.MeshStandardMaterial({ color: 0xe0a020, metalness: .85, roughness: .32, emissive: 0x3a2000, emissiveIntensity: .2, envMapIntensity: 2.2 });
-  const coin = () => { const g = new THREE.Group(); const body = new THREE.Mesh(new THREE.CylinderGeometry(.42, .42, .14, 40), gold); body.rotation.x = Math.PI / 2;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(.42, .04, 10, 40), gold); const star = new THREE.Mesh(new THREE.CylinderGeometry(.2, .2, .11, 5), gold); star.rotation.x = Math.PI / 2;
-    g.add(body, rim, star); g.position.y = .5; g.rotation.set(.35, 0, .2); const w = new THREE.Group(); w.add(g); w.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return w; };
+  const gold = new THREE.MeshStandardMaterial({ color: 0xe0a020, metalness: .85, roughness: .32, emissive: 0x6a4000, emissiveIntensity: .35, envMapIntensity: 2.4 });
+  const coin = () => { const g = new THREE.Group();
+    // lathe profile: thick milled edge, raised rim lip, recessed field
+    const prof = [[0, -.06], [.36, -.06], [.42, -.09], [.5, -.09], [.52, -.06], [.52, .06], [.5, .09], [.42, .09], [.36, .06], [0, .06]].map(([x, y]) => new THREE.Vector2(x, y));
+    const body = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), gold); body.rotation.x = Math.PI / 2;
+    // embossed five-point star, beveled, on both faces
+    const sh = new THREE.Shape(); for (let k = 0; k < 10; k++) { const rr = k % 2 ? .12 : .28, an = k / 10 * Math.PI * 2 + Math.PI / 2; k ? sh.lineTo(Math.cos(an) * rr, Math.sin(an) * rr) : sh.moveTo(Math.cos(an) * rr, Math.sin(an) * rr); }
+    const sg2 = new THREE.ExtrudeGeometry(sh, { depth: .03, bevelEnabled: true, bevelThickness: .02, bevelSize: .015, bevelSegments: 2 });
+    const bright = gold.clone(); bright.emissiveIntensity = .5;
+    for (const sd of [1, -1]) { const st = new THREE.Mesh(sg2, bright); st.position.z = sd * .06; if (sd < 0) st.rotation.y = Math.PI; g.add(st); }
+    g.add(body); g.scale.setScalar(.8); g.position.y = .55; const w = new THREE.Group(); w.add(g); w.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return w; };
   const gem = () => { const g = new THREE.Mesh(new THREE.OctahedronGeometry(.4, 0), new THREE.MeshStandardMaterial({ color: 0x4fd8ff, metalness: .2, roughness: .1, emissive: 0x0a5a7a, emissiveIntensity: .5, flatShading: true }));
     g.scale.y = 1.4; g.position.y = .55; g.castShadow = true; const w = new THREE.Group(); w.add(g); return w; };
   const kind = String(CFG.pickup || 'star').toLowerCase();

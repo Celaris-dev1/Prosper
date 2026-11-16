@@ -642,3 +642,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Judged 6 times: 7.0, 7.0, 7.0, then 7.0, 6.5, 7.0. The log reads well in the shots, but the path never showed (its formula does not line up with the camera axis) and the procedural coins read as flat discs. Not promoted; the source is reverted.
 - Next: make the procedural coin thicker, with an embossed star and rim plus an emissive glow; fix the path so it runs along the line between the stairs.
 - AA count: 0/10.
+
+### 10:14 UTC tick
+- Sky Islands coin (used when a brief asks for coins): the old coin was a thin disc with a pentagon "star". It is now a lathe-profiled coin with a milled edge, a raised rim lip and a beveled extruded five-point star on both faces, with more emissive gold. At 1.15x scale the judges said the coins were too big ("read as UI"); 0.8x was promoted. Judged 6 times with pickup=coin and 20 coins: all 7.0.
+- Tried disabling fog on the distant islands, which the judges called "white placeholder cones". Lighting fell to 6.0, so it was reverted.
+- AA count: 0/10.
