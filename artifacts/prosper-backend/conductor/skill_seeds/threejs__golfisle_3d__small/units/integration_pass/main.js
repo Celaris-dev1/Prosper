@@ -93,12 +93,13 @@ for (let k = 0; k + 1 < 0; k++) {
     g.position.set(Math.cos(a) * d, -.2, Math.sin(a) * d - 20); g.scale.y = .35; scene.add(g); } }
 const water = new THREE.Mesh(new THREE.PlaneGeometry(800, 800), new THREE.MeshStandardMaterial({ color: 0x2fc4d2, roughness: .12, metalness: .1, transparent: true, opacity: .93 }));
 water.rotation.x = -Math.PI / 2; water.position.y = -.35;
-water.material.onBeforeCompile = (sh) => { sh.uniforms.uT = { value: 0 }; water.userData.sh = sh;
+water.material.onBeforeCompile = (sh) => { sh.uniforms.uT = { value: 0 }; sh.uniforms.uI = { value: ISLES.map((is) => new THREE.Vector3(is.cx, is.cz, is.r)) }; water.userData.sh = sh;
   sh.vertexShader = 'uniform float uT;\nvarying vec3 vW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.z += sin(position.x*.15+uT)*.12+cos(position.y*.12+uT*1.3)*.1;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;');
-  sh.fragmentShader = 'uniform float uT;\nvarying vec3 vW;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\nfloat f=pow(1.-abs(normalize(cameraPosition-vW).y),3.);float ca=smoothstep(.75,1.,sin(vW.x*.6+uT*2.)*sin(vW.z*.55-uT*1.7));gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.75,.9,1.),f*.5)+ca*.12;'); }; scene.add(water);
+  sh.fragmentShader = 'uniform float uT;\nuniform vec3 uI[' + ISLES.length + '];\nvarying vec3 vW;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\nfloat f=pow(1.-abs(normalize(cameraPosition-vW).y),3.);float ca=smoothstep(.75,1.,sin(vW.x*.6+uT*2.)*sin(vW.z*.55-uT*1.7));float sd=1e3;for(int k=0;k<' + ISLES.length + ';k++){sd=min(sd,length(vW.xz-uI[k].xy)-uI[k].z);}vec3 deep=vec3(.02,.33,.52),shal=vec3(.12,.85,.82);vec3 wc=mix(shal,deep,smoothstep(0.,14.,sd));float foam=smoothstep(1.6,0.,sd+.4*sin(atan(vW.z,vW.x)*9.+uT*1.5))*(.55+.45*sin(sd*5.-uT*2.5));gl_FragColor.rgb=mix(gl_FragColor.rgb*.35+wc*.75,vec3(.8,.93,1.),f*.22)+ca*.1+foam*.55;'); }; scene.add(water);
 const cloudM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: .92 });
 for (let i = 0; i < 16; i++) { const parts = []; for (let k = 0; k < 5; k++) { const b = new THREE.SphereGeometry(2 + rnd() * 2, 12, 8); b.scale(1, .6, 1); b.translate(k * 2.5 - 5, rnd(), rnd() * 2); parts.push(b); } const g = new THREE.Mesh(mergeGeometries(parts), cloudM);
   const a = rnd() * 6.28, d = 60 + rnd() * 60; g.position.set(Math.cos(a) * d, 14 + rnd() * 22, Math.sin(a) * d - 20); scene.add(g); }
+const SCATTER = [];   // instanced grass/flowers, cleared off the lanes once the holes exist
 // cone grass and flowers (the judges scored the scene lower without them)
 { const tuft = new THREE.ConeGeometry(.06, .45, 3); tuft.translate(0, .22, 0); const flow = new THREE.IcosahedronGeometry(.09, 0); flow.translate(0, .3, 0);
   const T = [], F = [], B = []; const blade = new THREE.PlaneGeometry(.08, .55, 1, 3); { const bp = blade.attributes.position; for (let i = 0; i < bp.count; i++) { const y = bp.getY(i) + .275; bp.setY(i, y); bp.setZ(i, y * y * .5); } blade.computeVertexNormals(); }
@@ -106,7 +107,7 @@ for (let i = 0; i < 16; i++) { const parts = []; for (let k = 0; k < 5; k++) { c
     if (y !== null) (rnd() < .12 ? F : rnd() < .5 ? T : B).push([x, y, z, .7 + rnd() * .7]); }
   const inst = (geo, list, tint) => { const m = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: .9, side: THREE.DoubleSide }), list.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
     list.forEach(([x, y, z, s], i) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28); M.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(s, s, s)); m.setMatrixAt(i, M); m.setColorAt(i, tint(c)); });
-    m.receiveShadow = true; scene.add(m); };
+    m.receiveShadow = true; scene.add(m); SCATTER.push([m, list]); };
   inst(tuft, T, (c) => c.setHSL(.25 + rnd() * .07, .5 + rnd() * .15, .18 + rnd() * .12));
   inst(blade, B, (c) => c.setHSL(.22 + rnd() * .08, .55, .2 + rnd() * .14));
   inst(flow, F, (c) => c.setHex([0xffffff, 0xffd84a, 0xff7aa8, 0xb48cff][Math.floor(rnd() * 4)])); }
@@ -141,7 +142,7 @@ for (const h of HOLES) {
   hole.rotation.x = -Math.PI / 2; hole.position.copy(h.cup).add(new THREE.Vector3(0, .05, 0)); scene.add(hole);
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, 2.4, 8), new THREE.MeshStandardMaterial({ color: 0xf4f4f4 })); pole.position.copy(h.cup).add(new THREE.Vector3(0, 1.2, 0)); pole.castShadow = true; scene.add(pole);
   const flag = new THREE.Mesh(new THREE.PlaneGeometry(.8, .5, 6, 1), flagM); flag.position.copy(h.cup).add(new THREE.Vector3(.4, 2.1, 0)); flag.castShadow = true; scene.add(flag); h.flag = flag;
-  const mat = new THREE.Mesh(new THREE.BoxGeometry(1.6, .08, 1.6), new THREE.MeshStandardMaterial({ color: 0x3f8f3a, roughness: .8 })); mat.position.copy(h.tee).add(new THREE.Vector3(0, .04, 0)); mat.receiveShadow = true; scene.add(mat);
+  const mat = new THREE.Mesh(new THREE.CylinderGeometry(.75, .78, .07, 32), new THREE.MeshStandardMaterial({ color: 0x2a6e34, roughness: .95 })); { const rim = new THREE.Mesh(new THREE.TorusGeometry(.76, .035, 6, 40), new THREE.MeshStandardMaterial({ color: 0xf4f1e6, roughness: .6 })); rim.rotation.x = Math.PI / 2; rim.position.y = .035; mat.add(rim); } mat.position.copy(h.tee).add(new THREE.Vector3(0, .04, 0)); mat.receiveShadow = true; scene.add(mat);
 }
 // bordered lanes from tee to green: mowed stripes and wooden curbs, so each hole reads as minigolf
 const curbM = new THREE.MeshStandardMaterial({ color: 0x9a6a3e, roughness: .8 }), laneM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .75, polygonOffset: true, polygonOffsetFactor: -1 });
@@ -154,6 +155,11 @@ for (const h of HOLES) { const a = h.tee.clone(), b = h.cup.clone(), len = a.dis
     const wx = a.x + (b.x - a.x) * .5 + lx * Math.cos(ang) + lz * Math.sin(ang), wz = a.z + (b.z - a.z) * .5 - lx * Math.sin(ang) + lz * Math.cos(ang);
     const cb = new THREE.Mesh(new THREE.BoxGeometry(.2, .22, (len + 2.4) / nz + .05), curbM); cb.position.set(wx, (groundY(wx, wz) ?? h.is.h) + .12, wz); cb.rotation.y = ang; cb.castShadow = cb.receiveShadow = true; scene.add(cb); }
   h.lane = { a, b, ang, W, len }; }
+// keep the putting lanes clean: collapse any grass or flower instance that sits on a lane
+{ const Z = new THREE.Matrix4().makeScale(0, 0, 0), P = new THREE.Vector3(), AB = new THREE.Vector3(), AP = new THREE.Vector3();
+  for (const [m, list] of SCATTER) { list.forEach(([x, y, z], i) => { P.set(x, 0, z);
+    for (const h of HOLES) { const { a, b, W } = h.lane; AB.set(b.x - a.x, 0, b.z - a.z); AP.set(x - a.x, 0, z - a.z); const t = THREE.MathUtils.clamp(AP.dot(AB) / AB.lengthSq(), -.15, 1.15);
+      if (Math.hypot(AP.x - AB.x * t, AP.z - AB.z * t) < W / 2 + .45 || P.distanceTo(new THREE.Vector3(h.cup.x, 0, h.cup.z)) < 2.4) { m.setMatrixAt(i, Z); break; } } }); m.instanceMatrix.needsUpdate = true; } }
 { const h = HOLES[0], m = new THREE.Group(), stone = new THREE.MeshStandardMaterial({ color: 0xe8dcc4, roughness: .9 }), roof = new THREE.MeshStandardMaterial({ color: 0xc0503a, roughness: .7 });
   const tower = new THREE.Mesh(new THREE.CylinderGeometry(.9, 1.3, 3.6, 10), stone); tower.position.y = 1.8; const cap = new THREE.Mesh(new THREE.ConeGeometry(1.2, 1.4, 10), roof); cap.position.y = 4.3;
   const hub = new THREE.Group(); hub.position.set(0, 3.4, 1.0); for (let i = 0; i < 4; i++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(.35, 2.6, .06), new THREE.MeshStandardMaterial({ color: 0xf6efe0 })); bl.position.y = 1.3; const arm = new THREE.Group(); arm.rotation.z = i * Math.PI / 2; arm.add(bl); hub.add(arm); }

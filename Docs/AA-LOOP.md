@@ -583,3 +583,9 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Moved the golfer 1.35 m beside the ball and set the camera lower and closer while aiming. Applied the skinned `fitH` fix. Tried stronger fog and bloom, but they washed the scene out (lighting 5.5), so I reverted them and lowered exposure to 0.8.
 - Judged 3 times: 6.5, 6.5, 6.5. Next: a turquoise sea with shore foam, and keep the scatter off the fairway.
 - AA count: 0/10.
+
+### 00:14 UTC tick
+- Golf Isle sea: depth gradient from turquoise shallows to deep blue around each island (island list passed as a shader uniform), animated shore foam band, softer Fresnel haze.
+- Grass and flower instances on the putting lanes and around the cups are now collapsed, so the lanes stay clean. The flat green tee box is now a round mat with a white rim.
+- Judged 6 times: 7.0, 7.0, 6.5, 7.0, 7.0, 6.5 (was 6.5). Models, world and camera are now 6.5-7.0. Lighting is stuck at 6.0 and is the next target. The repair gate passes (playable).
+- AA count: 0/10.
