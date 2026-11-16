@@ -594,3 +594,7 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Golf Isle lighting experiments, each judged 3 times: (a) contact-AO decals plus a tighter 10 m shadow frustum: 6.5, 6.5, 7.0; (b) also a golden-hour sun (lower and warmer), a weaker hemisphere light and warm fog: 6.5, 7.0, 7.0. Lighting stayed at 6.0-6.5, which is within judge noise. Both reverted. The committed seed (7.0, 7.0, 6.5) stays.
 - Conclusion: the scene-level tweaks on Sky Islands and Golf Isle have plateaued at 7.0. The remaining gap to 7.5 is models and lighting, which needs the cast regeneration at the quota reset (about 06:00 UTC).
 - AA count: 0/10.
+
+### 02:14 UTC tick
+- Dry-ran `scripts/aa/regen_cast.py` ahead of the quota reset and found a bug: `HERE` pointed at `scripts/` instead of the backend root, so `img2model` and `clean_cards` failed to import. Fixed (parents[2]). Rerun: the pipeline now gets as far as the FLUX call, and all three tokens still report 0 s of ZeroGPU quota. The 06:14 tick runs the full regeneration.
+- AA count: 0/10.

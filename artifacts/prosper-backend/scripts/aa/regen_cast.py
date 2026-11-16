@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[1]
+HERE = Path(__file__).resolve().parents[2]   # the prosper-backend root
 sys.path.insert(0, str(HERE / "scripts" / "assets"))
 
 PROMPTS = {
