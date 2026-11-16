@@ -647,3 +647,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Sky Islands coin (used when a brief asks for coins): the old coin was a thin disc with a pentagon "star". It is now a lathe-profiled coin with a milled edge, a raised rim lip and a beveled extruded five-point star on both faces, with more emissive gold. At 1.15x scale the judges said the coins were too big ("read as UI"); 0.8x was promoted. Judged 6 times with pickup=coin and 20 coins: all 7.0.
 - Tried disabling fog on the distant islands, which the judges called "white placeholder cones". Lighting fell to 6.0, so it was reverted.
 - AA count: 0/10.
+
+### 11:14 UTC tick
+- Sky Islands: brought back the spinning-log hazards (islands 0, 2 and 4; jump them or get knocked back) without the path. Fog is now sky-blue (0xbcd2ec, 30-170 m) so distant islands read blue instead of white. Judged 4 times with coins: 7.0, 7.0, 7.0, 7.0. Promoted, because the hazards match briefs that ask for them at no cost to the score. The repair gate passes.
+- Plateau analysis: across the last 30 Sky Islands judgements, every variant (new cast, wind grass, AO, strata, coins, logs, fog) lands at an overall 7.0. The category scores move (art direction up to 8.0, HUD 8.0), but both judges cap the overall at 7.0. Small scene tweaks no longer move it. The next lever has to be a step change: a hand-authored hero landmark, real-time reflections or water, or a different art style (cel shading with outlines).
+- AA count: 0/10.

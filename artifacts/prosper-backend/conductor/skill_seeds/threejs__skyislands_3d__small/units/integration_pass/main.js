@@ -24,7 +24,7 @@ R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
 R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.95;
 document.body.style.margin = '0'; document.body.style.overflow = 'hidden'; document.body.appendChild(R.domElement);
 installProbe(R, { sceneName: () => S.mode });   // the pipeline's 3D play gate reads window.__prosper
-const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xd6e2f0, 24, 150);
+const scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xbcd2ec, 30, 170);
 const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 400);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
   vertexShader: 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -84,6 +84,14 @@ function island(cx, cz, r, h, seed) {
 }
 // a chain of islands joined by stepping stones; the last holds the final stars
 const ISLES = [[0, 0, 13, 0], [4, -26, 9, 1.2], [-10, -46, 10, 2.4], [6, -66, 8, 3.4], [-4, -84, 11, 4.4]].map(([x, z, r, h], i) => island(x, z, r, h, i * 7 + 1));
+// spinning log hazards: a barked log sweeping round a post; jump it or get knocked back
+const LOGS = [];
+{ const bark = new THREE.MeshStandardMaterial({ color: 0x6b4426, roughness: .95 }), ring = new THREE.MeshStandardMaterial({ color: 0xd9b27a, roughness: .8 }), post = new THREE.MeshStandardMaterial({ color: 0x4a3020, roughness: .9 });
+  for (const i of [0, 2, 4]) { const is = ISLES[i], g = new THREE.Group(), L = Math.min(3.4, is.r * .45);
+    const lg = new THREE.Mesh(new THREE.CylinderGeometry(.24, .24, L, 12), [bark, ring, ring]); lg.rotation.z = Math.PI / 2; lg.position.set(L / 2, .5, 0); lg.castShadow = true;
+    const ps = new THREE.Mesh(new THREE.CylinderGeometry(.16, .2, 1.1, 10), post); ps.position.y = .55; ps.castShadow = true;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(.12, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff5a2a, toneMapped: false })); cap.position.y = 1.15;
+    g.add(lg, ps, cap); const x = is.cx + (i ? is.r * .3 : 3.5), z = is.cz + (i ? is.r * .15 : -5); g.position.set(x, 0, z); scene.add(g); LOGS.push({ g, L, x, z, sp: i % 2 ? 1.3 : -1.1 }); } }
 const ray = new THREE.Raycaster(), DOWN = new THREE.Vector3(0, -1, 0);
 const groundY = (x, z) => { ray.set(new THREE.Vector3(x, 60, z), DOWN); const hit = ray.intersectObjects(tops)[0]; return hit ? hit.point.y : null; };
 const stoneM = new THREE.MeshStandardMaterial({ color: 0xb8b0a4, roughness: .9, flatShading: true });
@@ -237,6 +245,9 @@ function frame(now) {
       if (S.stars >= S.total) { S.mode = 'won'; show('All stars found!', 'Press Enter to play again'); } } }
   for (let i = sparks.length - 1; i >= 0; i--) { const m = sparks[i]; m.userData.t += dt; m.userData.v.y -= 9 * dt; m.position.addScaledVector(m.userData.v, dt); m.material.opacity = 1 - m.userData.t / .8; if (m.userData.t > .8) { scene.remove(m); sparks.splice(i, 1); } }
   S.hurt = Math.max(0, S.hurt - dt);
+  for (const lg of LOGS) { const gy = groundY(lg.x, lg.z); lg.g.position.y = gy ?? 0; lg.g.rotation.y += dt * lg.sp;
+    if (play && !S.hurt && gy !== null) { const a = -lg.g.rotation.y, dx = hero.position.x - lg.x, dz = hero.position.z - lg.z, along = dx * Math.cos(a) + dz * Math.sin(a), across = -dx * Math.sin(a) + dz * Math.cos(a);
+      if (along > 0 && along < lg.L + .3 && Math.abs(across) < .55 && hero.position.y - gy < .85) { S.hurt = 1.2; S.lives--; vy = 6; hero.position.addScaledVector(dir, -2); if (S.lives <= 0) { S.mode = 'lost'; show('Out of lives', 'Press Enter to try again'); } } } }
   for (const e of enemies) { const u = e.userData; u.a += dt * u.sp; const x = u.is.cx + Math.cos(u.a) * u.rr, z = u.is.cz + Math.sin(u.a) * u.rr;
     e.position.set(x, groundY(x, z) ?? u.is.h, z); e.rotation.y = -u.a; e.scale.y = 1 + Math.sin(t * 6) * .03; e.rotation.z = Math.sin(t * 6) * .06; if (u.ring) u.ring.material.opacity = .35 + Math.sin(t * 5) * .2;
     if (play && !S.hurt && e.position.distanceTo(hero.position) < 1.4) { S.hurt = 1.2; S.lives--; vy = 6; hero.position.addScaledVector(dir, -2);
