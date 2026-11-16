@@ -29,6 +29,8 @@ PROMPTS = {
             "orange fruits, exposed roots, highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
     "rock": "a cluster of three mossy rounded boulders with cracks and small ferns, warm grey stone with green moss caps, "
             "highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
+    "bear": "a big friendly-menacing brown grizzly bear on all fours, chunky stylised shapes, thick fur clumps, cream muzzle, "
+            "small dark eyes, highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
     "chest": "a sturdy wooden treasure chest with curved lid, iron bands, gold lock plate and rivets, highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
 }
 

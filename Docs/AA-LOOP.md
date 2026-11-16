@@ -625,3 +625,9 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - AA count: 0/10.
 - Golf Isle with the same regenerated cast: judged 3 times, 7.0, 7.0, 7.0 (was 7.0, 7.0, 6.5). Promoted, with `.castlock`. Lighting stays at 6.0 and is still the blocker.
 - AA count: 0/10.
+
+### 07:14 UTC tick
+- Added a bear prompt to `regen_cast.py` and generated it on HF_TOKEN_2 (HF_TOKEN is used up again for today).
+- Lumber Valley with the regenerated cast (hero, tree, rock, chest): 6.5, 6.0, 6.0. With the bear added as well: 6.0, 6.5, 6.0. Models are now 6.5-7.0 (was 6.0); lighting stays at 5.5. Promoted the cast and bear, with `.castlock`.
+- The lighting rig in Lumber Valley is nearly the same as in Sky Islands (which gets lighting 7.0). The difference is composition: a big flat field with no depth layers. Next: give Lumber Valley layered depth (a river, terraced slopes, a tree line).
+- AA count: 0/10.
