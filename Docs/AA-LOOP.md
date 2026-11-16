@@ -652,3 +652,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Sky Islands: brought back the spinning-log hazards (islands 0, 2 and 4; jump them or get knocked back) without the path. Fog is now sky-blue (0xbcd2ec, 30-170 m) so distant islands read blue instead of white. Judged 4 times with coins: 7.0, 7.0, 7.0, 7.0. Promoted, because the hazards match briefs that ask for them at no cost to the score. The repair gate passes.
 - Plateau analysis: across the last 30 Sky Islands judgements, every variant (new cast, wind grass, AO, strata, coins, logs, fog) lands at an overall 7.0. The category scores move (art direction up to 8.0, HUD 8.0), but both judges cap the overall at 7.0. Small scene tweaks no longer move it. The next lever has to be a step change: a hand-authored hero landmark, real-time reflections or water, or a different art style (cel shading with outlines).
 - AA count: 0/10.
+
+### 12:14 UTC tick
+- Step-change test on Sky Islands: a cel-shaded art style (MeshToonMaterial with a three-band ramp on every lit surface, plus inverted-hull ink outlines on props and characters). The first build had an outline shader bug (`objectNormal` is undeclared in MeshBasicMaterial; fixed by using `normal`).
+- Judged 3 times: 6.5, 7.0, 7.0. Lighting fell to 5.5-6.5. The generated models have noisy normals, so the inverted-hull outlines come out ragged (inky scribbles on the fox and the tree roots). Reverted. The cel style would need clean, hand-authored geometry or a screen-space edge pass on depth and normals instead of hulls.
+- AA count: 0/10.
