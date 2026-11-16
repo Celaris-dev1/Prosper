@@ -623,3 +623,5 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Sky Islands with the regenerated cast: judged 3 times, 7.0, 7.0, 7.0, with models at 7.0. Also tried `pickup=coin` to match briefs that ask for coins: 7.0, 7.0, 7.0.
 - Promoted the regenerated cast into the Sky Islands seed. Still 7.0: the judges now ask for grass wind sway and cross-quad tufts, bloom and fog, and visible hazards.
 - AA count: 0/10.
+- Golf Isle with the same regenerated cast: judged 3 times, 7.0, 7.0, 7.0 (was 7.0, 7.0, 6.5). Promoted, with `.castlock`. Lighting stays at 6.0 and is still the blocker.
+- AA count: 0/10.
