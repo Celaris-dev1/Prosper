@@ -657,3 +657,11 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Step-change test on Sky Islands: a cel-shaded art style (MeshToonMaterial with a three-band ramp on every lit surface, plus inverted-hull ink outlines on props and characters). The first build had an outline shader bug (`objectNormal` is undeclared in MeshBasicMaterial; fixed by using `normal`).
 - Judged 3 times: 6.5, 7.0, 7.0. Lighting fell to 5.5-6.5. The generated models have noisy normals, so the inverted-hull outlines come out ragged (inky scribbles on the fox and the tree roots). Reverted. The cel style would need clean, hand-authored geometry or a screen-space edge pass on depth and normals instead of hulls.
 - AA count: 0/10.
+
+### 13:14 UTC tick: unattended check with the new casts
+- r11, built by the unattended pipeline (template-first, AA-preferred). I confirmed each project really holds the current seed: same hero `.glb` hash, log-hazard code present, and pickup=coin with 20 coins taken from the brief.
+  - aa01 Sky Hop: 7.0 (both judges)
+  - aa12 Golf Isle: 7.0 (both judges)
+  - aa10 Lumber Valley: 6.0 (Kimi-K3 lighting 5)
+- Added a parkour "runner" prompt for Rooftop Run. All three tokens are out of ZeroGPU quota until their rolling reset, so it is queued for the next window.
+- AA count: 0/10.

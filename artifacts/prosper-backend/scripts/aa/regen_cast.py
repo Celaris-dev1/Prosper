@@ -31,6 +31,8 @@ PROMPTS = {
             "highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
     "bear": "a big friendly-menacing brown grizzly bear on all fours, chunky stylised shapes, thick fur clumps, cream muzzle, "
             "small dark eyes, highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
+    "runner": "a stylised parkour runner teenager in a neon orange hoodie, black cargo pants, white high-top sneakers, "
+              "headphones round the neck, athletic running pose, highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
     "chest": "a sturdy wooden treasure chest with curved lid, iron bands, gold lock plate and rivets, highly detailed sculpt, single isolated object floating on plain white, no pedestal, no base, no ground plane",
 }
 
