@@ -665,3 +665,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
   - aa10 Lumber Valley: 6.0 (Kimi-K3 lighting 5)
 - Added a parkour "runner" prompt for Rooftop Run. All three tokens are out of ZeroGPU quota until their rolling reset, so it is queued for the next window.
 - AA count: 0/10.
+
+### 14:14 UTC tick
+- Found that Golf Isle and Lumber Valley import GTAOPass but never add it, and lack the Sky Islands grade/vignette ShaderPass, which looked like the reason for their 1-point lighting gap. Ported both passes into each.
+- Judged: Golf Isle 7.0, 7.0, 7.0 (lighting 6.0-6.5); Lumber Valley 6.0, 6.0 (lighting 5.5-6.0). No lighting gain, so the post stack is not the cause; the gap comes from scene composition. Reverted, since the AO pass costs frame time for nothing.
+- AA count: 0/10.
