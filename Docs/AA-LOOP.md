@@ -636,3 +636,9 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Sky Islands grass: each blade is now a three-blade curved clump with a root-to-tip colour gradient, plus a GPU wind sway (per-instance phase) on the blades and tufts. Judged 3 times: 7.0, 7.0, 7.0; art direction went from 7.0-7.5 to 7.5-8.0, and camera, lighting and HUD are 7.0-8.0. Promoted; the repair gate passes.
 - What still blocks 7.5 (both judges agree): flat single-green island tops (they want dirt paths and patches), stars shown where the brief says 20 coins, and the brief's spinning logs and beetles not visible.
 - AA count: 0/10.
+
+### 09:14 UTC tick
+- Sky Islands experiment: worn dirt paths in the island-top vertex colours, grass culled off the path, and spinning-log hazards (barked log on a post with a glowing cap, knocks the hero back unless they jump) on islands 0, 2 and 4. Also tried pickup=coin with 20 coins to match the brief.
+- Judged 6 times: 7.0, 7.0, 7.0, then 7.0, 6.5, 7.0. The log reads well in the shots, but the path never showed (its formula does not line up with the camera axis) and the procedural coins read as flat discs. Not promoted; the source is reverted.
+- Next: make the procedural coin thicker, with an embossed star and rim plus an emissive glow; fix the path so it runs along the line between the stairs.
+- AA count: 0/10.
