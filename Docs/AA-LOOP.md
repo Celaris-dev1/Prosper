@@ -617,3 +617,9 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - The coin was finished from the saved generation with no GPU, but it is not used: Sky Islands draws its coin in code, and this mesh has the pedestal.
 - HF_TOKEN_2 and HF_TOKEN_3 still have 0 s of quota. Their quota appears to reset on a rolling 24 h window from yesterday's exhaustion (about 08:16 UTC), not at 06:00.
 - AA count: 0/10.
+
+### 06:14 UTC tick: cast regeneration
+- ZeroGPU quota is back on HF_TOKEN, and HF_TOKEN_2 covered one slot. `regen_cast.py` generated tree, character-hero (fox with red scarf and satchel), rock (mossy boulders) and chest, with no failures. Source images are clean; only the fox still stands on a small disc.
+- Sky Islands with the regenerated cast: judged 3 times, 7.0, 7.0, 7.0, with models at 7.0. Also tried `pickup=coin` to match briefs that ask for coins: 7.0, 7.0, 7.0.
+- Promoted the regenerated cast into the Sky Islands seed. Still 7.0: the judges now ask for grass wind sway and cross-quad tufts, bloom and fog, and visible hazards.
+- AA count: 0/10.
