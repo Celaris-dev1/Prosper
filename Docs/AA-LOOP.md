@@ -589,3 +589,8 @@ The showcase is now a playable template: `templates_src/skyislands/main.js`, bun
 - Grass and flower instances on the putting lanes and around the cups are now collapsed, so the lanes stay clean. The flat green tee box is now a round mat with a white rim.
 - Judged 6 times: 7.0, 7.0, 6.5, 7.0, 7.0, 6.5 (was 6.5). Models, world and camera are now 6.5-7.0. Lighting is stuck at 6.0 and is the next target. The repair gate passes (playable).
 - AA count: 0/10.
+
+### 01:14 UTC tick
+- Golf Isle lighting experiments, each judged 3 times: (a) contact-AO decals plus a tighter 10 m shadow frustum: 6.5, 6.5, 7.0; (b) also a golden-hour sun (lower and warmer), a weaker hemisphere light and warm fog: 6.5, 7.0, 7.0. Lighting stayed at 6.0-6.5, which is within judge noise. Both reverted. The committed seed (7.0, 7.0, 6.5) stays.
+- Conclusion: the scene-level tweaks on Sky Islands and Golf Isle have plateaued at 7.0. The remaining gap to 7.5 is models and lighting, which needs the cast regeneration at the quota reset (about 06:00 UTC).
+- AA count: 0/10.
